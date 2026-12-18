@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import 'conversation_info_page.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, this.initialTab = 0});
@@ -264,6 +265,10 @@ class _ChatPageState extends State<ChatPage> {
                             name: item.name,
                             initials: item.initials,
                             staffInfo: item.group ? null : item.staffInfo,
+                            isGroup: item.group,
+                            department: item.department,
+                            position: item.position,
+                            online: item.online,
                           ),
                         ),
                       ),
@@ -644,10 +649,18 @@ class ChatDetailPage extends StatefulWidget {
     required this.name,
     required this.initials,
     this.staffInfo,
+    this.isGroup = false,
+    this.department,
+    this.position,
+    this.online = false,
   });
   final String name;
   final String initials;
   final String? staffInfo;
+  final bool isGroup;
+  final String? department;
+  final String? position;
+  final bool online;
 
   @override
   State<ChatDetailPage> createState() => _ChatDetailPageState();
@@ -803,6 +816,21 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
     );
   }
 
+  void _openConversationInfo() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ConversationInfoPage(
+          name: widget.name,
+          initials: widget.initials,
+          isGroup: widget.isGroup,
+          department: widget.department,
+          position: widget.position,
+          online: widget.online,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -810,45 +838,53 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         titleSpacing: 0,
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 17,
-              backgroundColor: const Color(0xFFFFE1CF),
-              child: Text(
-                widget.initials,
-                style: const TextStyle(color: Color(0xFFB94410), fontSize: 11),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    widget.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
+        title: InkWell(
+          onTap: _openConversationInfo,
+          borderRadius: BorderRadius.circular(12),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 17,
+                backgroundColor: const Color(0xFFFFE1CF),
+                child: Text(
+                  widget.initials,
+                  style: const TextStyle(
+                    color: Color(0xFFB94410),
+                    fontSize: 11,
                   ),
-                  if (widget.staffInfo != null && widget.staffInfo!.isNotEmpty)
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      widget.staffInfo!,
+                      widget.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 10,
-                        color: AppTheme.muted,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                ],
+                    if (widget.staffInfo != null &&
+                        widget.staffInfo!.isNotEmpty)
+                      Text(
+                        widget.staffInfo!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppTheme.muted,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       body: Column(

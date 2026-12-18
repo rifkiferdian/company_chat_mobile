@@ -6,6 +6,7 @@ import 'package:company_chat_mobile/features/chat/presentation/chat_page.dart';
 import 'package:company_chat_mobile/features/announcements/presentation/announcement_page.dart';
 import 'package:company_chat_mobile/features/bookmarks/presentation/bookmark_page.dart';
 import 'package:company_chat_mobile/features/profile/presentation/profile_page.dart';
+import 'package:company_chat_mobile/features/chat/presentation/conversation_info_page.dart';
 
 void main() {
   testWidgets('Empty login shows validation errors', (tester) async {
@@ -164,5 +165,39 @@ void main() {
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pump();
     expect(tester.widget<Text>(find.text('Halo 😀')).style?.fontSize, 13);
+  });
+
+  testWidgets('Tapping chat header opens staff and group info', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ChatDetailPage(
+          name: 'Budi Santoso',
+          initials: 'BS',
+          department: 'Operasional',
+          position: 'Staff Kasir',
+        ),
+      ),
+    );
+    await tester.tap(find.text('Budi Santoso'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConversationInfoPage), findsOneWidget);
+    expect(find.text('Operasional'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ChatDetailPage(
+          name: 'Tim Kasir Gejayan',
+          initials: 'TG',
+          isGroup: true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Tim Kasir Gejayan'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Anggota grup'), 250);
+    expect(find.text('Anggota grup'), findsOneWidget);
+    expect(find.text('Media'), findsOneWidget);
   });
 }
