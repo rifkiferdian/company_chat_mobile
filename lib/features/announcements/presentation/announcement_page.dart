@@ -98,7 +98,7 @@ class _AnnouncementPageState extends State<AnnouncementPage> {
           ),
         ),
         SizedBox(
-          height: 36,
+          height: 40,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             scrollDirection: Axis.horizontal,
@@ -106,15 +106,33 @@ class _AnnouncementPageState extends State<AnnouncementPage> {
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
               final selected = _filter == index;
+              final foreground = selected
+                  ? Colors.white
+                  : const Color(0xFF8F674F);
               return ChoiceChip(
-                label: Text(const ['Semua', 'Umum', 'Outlet saya'][index]),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      const [
+                        Icons.grid_view_rounded,
+                        Icons.public_rounded,
+                        Icons.storefront_outlined,
+                      ][index],
+                      size: 16,
+                      color: foreground,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(const ['Semua', 'Umum', 'Outlet saya'][index]),
+                  ],
+                ),
                 selected: selected,
                 onSelected: (_) => setState(() => _filter = index),
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: selected ? Colors.white : const Color(0xFF8F674F),
+                  color: foreground,
                 ),
                 selectedColor: AppTheme.orange,
                 backgroundColor: const Color(0xFFFFF3EC),

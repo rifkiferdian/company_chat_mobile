@@ -198,6 +198,36 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Anggota grup'), 250);
     expect(find.text('Anggota grup'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Media'), 250);
     expect(find.text('Media'), findsOneWidget);
+  });
+
+  testWidgets('Message menu supports reply, star, pin, and copy', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ChatDetailPage(name: 'Budi Santoso', initials: 'BS'),
+      ),
+    );
+    await tester.tap(find.byTooltip('Aksi pesan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Teruskan'), findsOneWidget);
+    expect(find.text('Beri bintang'), findsOneWidget);
+    await tester.tap(find.text('Balas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Membalas: Halo, ada yang bisa dibantu?'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Aksi pesan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sematkan'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Lepas sematan'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Aksi pesan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salin'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
   });
 }

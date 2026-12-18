@@ -36,7 +36,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         backgroundColor: Colors.white,
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
         children: [
           Center(
             child: CircleAvatar(
