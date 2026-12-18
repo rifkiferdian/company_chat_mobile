@@ -1,6 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../announcements/presentation/announcement_page.dart';
+import '../../bookmarks/presentation/bookmark_page.dart';
+import '../../chat/presentation/chat_page.dart';
+import '../../profile/presentation/profile_page.dart';
 
 class BlankDashboardPage extends StatefulWidget {
   const BlankDashboardPage({super.key});
@@ -11,40 +15,34 @@ class BlankDashboardPage extends StatefulWidget {
 
 class _BlankDashboardPageState extends State<BlankDashboardPage> {
   int _selectedTab = 0;
-  bool _darkMode = false;
+  int _chatInitialTab = 0;
+
+  void _openChat([int tab = 0]) => setState(() {
+    _chatInitialTab = tab;
+    _selectedTab = 1;
+  });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _darkMode
-          ? const Color(0xFF211813)
-          : const Color(0xFFFFF9F6),
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Column(
           children: [
-            _Header(
-              darkMode: _darkMode,
-              onThemeTap: () => setState(() => _darkMode = !_darkMode),
-            ),
+            if (_selectedTab == 0) const _Header(),
             Expanded(
               child: _selectedTab == 0
                   ? _homeContent()
-                  : Center(
-                      child: Text(
-                        const [
-                          'Beranda',
-                          'Chat',
-                          'Pengumuman',
-                          'Bookmark',
-                          'Profil',
-                        ][_selectedTab],
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: _darkMode ? Colors.white : AppTheme.dark,
-                        ),
-                      ),
-                    ),
+                  : _selectedTab == 1
+                  ? ChatPage(
+                      key: ValueKey(_chatInitialTab),
+                      initialTab: _chatInitialTab,
+                    )
+                  : _selectedTab == 2
+                  ? const AnnouncementPage()
+                  : _selectedTab == 3
+                  ? const BookmarkPage()
+                  : const ProfilePage(),
             ),
           ],
         ),
@@ -76,18 +74,16 @@ class _BlankDashboardPageState extends State<BlankDashboardPage> {
             Expanded(
               child: _SummaryCard(
                 filled: false,
-                label: 'Outlet tugas',
-                icon: Icons.storefront_outlined,
+                label: 'Pengumuman',
+                icon: Icons.campaign_outlined,
                 count: '2',
-                unit: 'outlet',
-                footer: 'Sudirman    Gejayan',
+                unit: 'baru',
+                footer: 'Lihat info terbaru',
               ),
             ),
           ],
         ),
-        const SizedBox(height: 21),
-        _NotificationCard(onTap: () => setState(() => _selectedTab = 1)),
-        const SizedBox(height: 22),
+        const SizedBox(height: 25),
         const Text('Akses cepat', style: _sectionStyle),
         const SizedBox(height: 11),
         Row(
@@ -95,17 +91,19 @@ class _BlankDashboardPageState extends State<BlankDashboardPage> {
             Expanded(
               child: _QuickAccess(
                 label: 'Semua Chat',
-                icon: Icons.chat_outlined,
-                color: const Color(0xFFF2D5C2),
-                onTap: () => setState(() => _selectedTab = 1),
+                icon: Icons.forum_rounded,
+                color: const Color(0xFFFFE4D4),
+                iconColor: const Color(0xFFB94410),
+                onTap: _openChat,
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: _QuickAccess(
-                label: 'Info Outlet',
-                icon: Icons.campaign_outlined,
-                color: const Color(0xFFFFDBC3),
+                label: 'Pengumuman',
+                icon: Icons.campaign_rounded,
+                color: const Color(0xFFFFEBD0),
+                iconColor: const Color(0xFFA76500),
                 onTap: () => setState(() => _selectedTab = 2),
               ),
             ),
@@ -117,8 +115,9 @@ class _BlankDashboardPageState extends State<BlankDashboardPage> {
             Expanded(
               child: _QuickAccess(
                 label: 'Bookmark',
-                icon: Icons.bookmark_border_rounded,
-                color: const Color(0xFFDEE6E9),
+                icon: Icons.bookmark_rounded,
+                color: const Color(0xFFECE6FA),
+                iconColor: const Color(0xFF7052A4),
                 onTap: () => setState(() => _selectedTab = 3),
               ),
             ),
@@ -126,25 +125,26 @@ class _BlankDashboardPageState extends State<BlankDashboardPage> {
             Expanded(
               child: _QuickAccess(
                 label: 'Cari Kontak',
-                icon: Icons.people_alt_outlined,
-                color: const Color(0xFF91F1B0),
-                onTap: () => setState(() => _selectedTab = 1),
+                icon: Icons.person_search_rounded,
+                color: const Color(0xFFDDF4EA),
+                iconColor: const Color(0xFF18845D),
+                onTap: () => _openChat(2),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 30),
+        const SizedBox(height: 28),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text('Percakapan terbaru', style: _sectionStyle),
             TextButton(
-              onPressed: () => setState(() => _selectedTab = 1),
+              onPressed: _openChat,
               child: const Text(
                 'Lihat semua',
                 style: TextStyle(
                   fontSize: 11,
-                  color: Color(0xFFAB3900),
+                  color: Color(0xFFB94410),
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -190,9 +190,7 @@ const _sectionStyle = TextStyle(
 );
 
 class _Header extends StatelessWidget {
-  const _Header({required this.darkMode, required this.onThemeTap});
-  final bool darkMode;
-  final VoidCallback onThemeTap;
+  const _Header();
 
   @override
   Widget build(BuildContext context) {
@@ -200,8 +198,8 @@ class _Header extends StatelessWidget {
       height: 59,
       padding: const EdgeInsets.symmetric(horizontal: 13),
       decoration: const BoxDecoration(
-        color: Color(0xFFFFFBF8),
-        border: Border(bottom: BorderSide(color: Color(0xFFECCCBD))),
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFF3D5C4))),
         borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
         boxShadow: [
           BoxShadow(
@@ -218,7 +216,7 @@ class _Header extends StatelessWidget {
             height: 31,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: const Color(0xFF9E3500),
+              color: const Color(0xFFF46B27),
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Text(
@@ -246,21 +244,9 @@ class _Header extends StatelessWidget {
                 ),
                 Text(
                   'Staff • 2 Outlet Penugasan',
-                  style: TextStyle(fontSize: 10, color: Color(0xFF714F42)),
+                  style: TextStyle(fontSize: 10, color: Color(0xFF82756E)),
                 ),
               ],
-            ),
-          ),
-          IconButton.filledTonal(
-            onPressed: onThemeTap,
-            tooltip: darkMode ? 'Mode terang' : 'Mode gelap',
-            icon: Icon(
-              darkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-              size: 19,
-            ),
-            style: IconButton.styleFrom(
-              backgroundColor: const Color(0xFFF9EBDD),
-              foregroundColor: AppTheme.dark,
             ),
           ),
         ],
@@ -292,9 +278,9 @@ class _SummaryCard extends StatelessWidget {
       height: 109,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: filled ? const Color(0xFFA93800) : Colors.white,
+        color: filled ? AppTheme.orange : Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: filled ? null : Border.all(color: const Color(0xFFF0C9BA)),
+        border: filled ? null : Border.all(color: const Color(0xFFF2C9B3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -315,7 +301,7 @@ class _SummaryCard extends StatelessWidget {
               Icon(
                 icon,
                 size: 17,
-                color: filled ? Colors.white : const Color(0xFFAD3B08),
+                color: filled ? Colors.white : const Color(0xFFB94410),
               ),
             ],
           ),
@@ -350,79 +336,7 @@ class _SummaryCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 10,
               fontWeight: filled ? FontWeight.w700 : FontWeight.w500,
-              color: filled ? Colors.white : const Color(0xFF8A3D1B),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NotificationCard extends StatelessWidget {
-  const _NotificationCard({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 57,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF0E6),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFFEEAD8B)),
-      ),
-      child: Row(
-        children: [
-          const CircleAvatar(
-            radius: 16,
-            backgroundColor: Color(0xFFF2D4C2),
-            child: Icon(
-              Icons.notifications_active_outlined,
-              color: Color(0xFFA53600),
-              size: 17,
-            ),
-          ),
-          const SizedBox(width: 9),
-          const Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Pesan masuk baru',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFFA93C0B),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  'Budi Santoso: Tolong cek rak promo...',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            height: 31,
-            child: FilledButton(
-              onPressed: onTap,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFA93800),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: const Text(
-                'Buka',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-              ),
+              color: filled ? Colors.white : const Color(0xFFAA4C1C),
             ),
           ),
         ],
@@ -436,49 +350,68 @@ class _QuickAccess extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.color,
+    required this.iconColor,
     required this.onTap,
   });
   final String label;
   final IconData icon;
   final Color color;
+  final Color iconColor;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFFFFF1E8),
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         child: Container(
-          height: 61,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          height: 86,
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFF0C9BA)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 35,
-                height: 35,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(icon, size: 18, color: const Color(0xFF873109)),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFF5DFD1)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0A9C4B1D),
+                blurRadius: 12,
+                offset: Offset(0, 4),
               ),
-              const SizedBox(width: 9),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 35,
+                    height: 35,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(icon, size: 19, color: iconColor),
                   ),
+                  const Icon(
+                    Icons.arrow_outward_rounded,
+                    size: 15,
+                    color: Color(0xFFBA9A89),
+                  ),
+                ],
+              ),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.dark,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -513,7 +446,7 @@ class _ConversationTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFFF0C9BA)),
+        border: Border.all(color: const Color(0xFFF2C9B3)),
       ),
       child: Row(
         children: [
@@ -522,11 +455,11 @@ class _ConversationTile extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 21,
-                backgroundColor: const Color(0xFFF3E6DD),
+                backgroundColor: const Color(0xFFFFE5D5),
                 child: Text(
                   initials,
                   style: const TextStyle(
-                    color: Color(0xFFA93800),
+                    color: Color(0xFFF46B27),
                     fontSize: 14,
                   ),
                 ),
@@ -577,15 +510,15 @@ class _ConversationTile extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10,
                   color: unread > 0
-                      ? const Color(0xFFA93800)
-                      : const Color(0xFF7F655B),
+                      ? const Color(0xFFF46B27)
+                      : const Color(0xFF82756E),
                 ),
               ),
               if (unread > 0) ...[
                 const SizedBox(height: 5),
                 CircleAvatar(
                   radius: 10,
-                  backgroundColor: const Color(0xFFA93800),
+                  backgroundColor: const Color(0xFFF46B27),
                   child: Text(
                     '$unread',
                     style: const TextStyle(
@@ -621,61 +554,79 @@ class _BottomNav extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFF0D8CD))),
+        border: Border(top: BorderSide(color: Color(0xFFF3D5C4))),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x12000000),
+            blurRadius: 16,
+            offset: Offset(0, -4),
+          ),
+        ],
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 49,
+          height: 64,
           child: Row(
             children: List.generate(items.length, (index) {
               final active = selectedTab == index;
               final color = active
-                  ? const Color(0xFFA93800)
-                  : const Color(0xFF4E3027);
+                  ? const Color(0xFFB94410)
+                  : const Color(0xFF8C7A70);
               return Expanded(
                 child: InkWell(
                   onTap: () => onSelect(index),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Icon(items[index].$1, size: 19, color: color),
-                          if (index == 1)
-                            const Positioned(
-                              right: -9,
-                              top: -4,
-                              child: CircleAvatar(
-                                radius: 8,
-                                backgroundColor: Color(0xFFA93800),
-                                child: Text(
-                                  '4',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    color: Colors.white,
+                      Container(
+                        width: 45,
+                        height: 29,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? const Color(0xFFFFE8D9)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(items[index].$1, size: 21, color: color),
+                            if (index == 1)
+                              const Positioned(
+                                right: -11,
+                                top: -5,
+                                child: CircleAvatar(
+                                  radius: 8,
+                                  backgroundColor: AppTheme.orange,
+                                  child: Text(
+                                    '4',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          if (index == 2)
-                            const Positioned(
-                              right: -5,
-                              top: 0,
-                              child: CircleAvatar(
-                                radius: 3,
-                                backgroundColor: Color(0xFFA93800),
+                            if (index == 2)
+                              const Positioned(
+                                right: -5,
+                                top: 0,
+                                child: CircleAvatar(
+                                  radius: 3,
+                                  backgroundColor: AppTheme.orange,
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         items[index].$2,
                         maxLines: 1,
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 10,
                           color: color,
                           fontWeight: active
                               ? FontWeight.w700
