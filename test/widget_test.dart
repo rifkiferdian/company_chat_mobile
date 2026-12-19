@@ -38,6 +38,7 @@ http.Response ok(dynamic data) => http.Response(
 Future<(SessionController, ConversationController)> fixture({
   int messageCount = 1,
   Completer<void>? olderGate,
+  int? pinnedId,
 }) async {
   final session = SessionController(
     ApiClient(
@@ -52,7 +53,20 @@ Future<(SessionController, ConversationController)> fixture({
             'user': {'id': 1},
           });
         }
-        if (req.url.path.endsWith('/saved')) return ok([]);
+        if (req.url.path.endsWith('/saved')) {
+          return ok(
+            pinnedId == null
+                ? []
+                : [
+                    {
+                      'id': pinnedId,
+                      'body': 'Pesan masuk API $pinnedId',
+                      'starred': false,
+                      'pinned': true,
+                    },
+                  ],
+          );
+        }
         if (req.url.path.endsWith('/receipts')) {
           return ok({'last_read_message_id': 0});
         }
@@ -104,6 +118,51 @@ class SilentRealtime extends ChatRealtime {
 }
 
 void main() {
+  testWidgets(
+    'Tapping pinned banner loads old history and reveals highlighted message',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final (session, controller) = await fixture(
+        messageCount: 100,
+        pinnedId: 40,
+      );
+      await tester.pumpWidget(
+        SessionScope(
+          controller: session,
+          child: MaterialApp(
+            home: ChatDetailPage(
+              conversationId: 12,
+              controller: controller,
+              name: 'Rekan API',
+              initials: 'RA',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.messages.any((message) => message.id == 40), isFalse);
+      expect(find.byKey(const ValueKey('message-highlight-40')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('pinned-message-banner')));
+      await tester.pumpAndSettle();
+      expect(controller.messages.any((message) => message.id == 40), isTrue);
+      final highlight = find.byKey(const ValueKey('message-highlight-40'));
+      expect(highlight, findsOneWidget);
+      final decoration =
+          tester.widget<AnimatedContainer>(highlight).decoration
+              as BoxDecoration;
+      expect(decoration.color, const Color(0x33FFB300));
+      final rect = tester.getRect(highlight);
+      final viewport = tester.getRect(find.byType(ListView));
+      expect(rect.top, greaterThanOrEqualTo(viewport.top - 1));
+      expect(rect.bottom, lessThanOrEqualTo(viewport.bottom + 1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
   testWidgets(
     'Chat opens latest and preserves reading position for new and older messages',
     (tester) async {
@@ -228,6 +287,18 @@ void main() {
                 'preview': 'Pesan dari server',
                 'peer': person,
               },
+              {
+                'id': 13,
+                'type': 'DIRECT',
+                'preview': '',
+                'peer': {
+                  ...person,
+                  'id': 3,
+                  'name': 'Staff Tanpa Data',
+                  'department_name': '',
+                  'job_title': '',
+                },
+              },
               if (created)
                 {
                   'id': 15,
@@ -254,6 +325,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Staff API'), findsOneWidget);
     expect(find.text('Operasional \u2022 Kasir'), findsOneWidget);
+    expect(
+      find.text('Divisi belum diisi \u2022 Jabatan belum diisi'),
+      findsOneWidget,
+    );
     expect(find.text('Pesan dari server'), findsOneWidget);
     await tester.tap(find.text('Kontak'));
     await tester.pumpAndSettle();
@@ -288,12 +363,20 @@ void main() {
             controller: controller,
             name: 'Rekan API',
             initials: 'RA',
+            department: 'Operasional',
+            position: 'Kasir',
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('Pesan API'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('chat-header-staff-info')))
+          .data,
+      'Operasional \u2022 Kasir',
+    );
     expect(find.text('Halo, ada yang bisa dibantu?'), findsNothing);
     await tester.tap(find.byTooltip('Tambah lampiran'));
     await tester.pumpAndSettle();

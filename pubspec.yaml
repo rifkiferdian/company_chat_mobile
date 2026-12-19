@@ -41,6 +41,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   web_socket_channel: ^3.0.3
   uuid: ^4.7.0
+  scroll_to_index: ^3.0.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -1,4 +1,7 @@
 import 'package:flutter/foundation.dart';
+
+import 'dart:async';
+
 import 'package:uuid/uuid.dart';
 
 import '../../../core/network/api_client.dart';
@@ -19,6 +22,7 @@ class ConversationController extends ChangeNotifier {
   String? error;
   ChatRealtime? _realtime;
   int _localId = 0;
+  Completer<void>? _loadDone;
   void _changed() {
     if (!disposed) notifyListeners();
   }
@@ -34,6 +38,8 @@ class ConversationController extends ChangeNotifier {
   Future<void> load({bool older = false}) async {
     if (loading || disposed) return;
     if (older && !hasMore) return;
+    final done = Completer<void>();
+    _loadDone = done;
     loading = true;
     failedOlder = false;
     error = null;
@@ -73,7 +79,33 @@ class ConversationController extends ChangeNotifier {
     } finally {
       loading = false;
       _changed();
+      if (!done.isCompleted) done.complete();
+      if (identical(_loadDone, done)) _loadDone = null;
     }
+  }
+
+  Future<bool> ensureMessageLoaded(int messageId) async {
+    while (!disposed) {
+      if (messages.any((message) => message.id == messageId)) return true;
+      if (loading) {
+        await _loadDone?.future;
+        continue;
+      }
+      if (!hasMore) return false;
+      final oldest = messages
+          .where((message) => message.id > 0)
+          .firstOrNull
+          ?.id;
+      if (oldest != null && oldest < messageId) return false;
+      await load(older: true);
+      if (error != null) throw ApiException(error!);
+      if (!messages.any((message) => message.id == messageId) &&
+          messages.where((message) => message.id > 0).firstOrNull?.id ==
+              oldest) {
+        return false;
+      }
+    }
+    return false;
   }
 
   void _merge(ChatMessage message) {
@@ -199,6 +231,7 @@ class ConversationController extends ChangeNotifier {
   @override
   void dispose() {
     disposed = true;
+    if (_loadDone?.isCompleted == false) _loadDone!.complete();
     _realtime?.dispose();
     super.dispose();
   }

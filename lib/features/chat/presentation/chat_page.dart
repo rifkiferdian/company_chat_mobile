@@ -15,6 +15,8 @@ import '../application/conversation_controller.dart';
 import 'conversation_info_page.dart';
 import 'widgets/compact_message_text.dart';
 
+import 'package:scroll_to_index/scroll_to_index.dart';
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
@@ -639,11 +641,16 @@ class _ChatItem {
         hasAvatar: p['avatar_url'] != null,
       );
 
-  String get staffInfo => [department, position]
-      .whereType<String>()
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .join(' \u2022 ');
+  String get staffInfo => group
+      ? ''
+      : [
+          department?.trim().isNotEmpty == true
+              ? department!.trim()
+              : 'Divisi belum diisi',
+          position?.trim().isNotEmpty == true
+              ? position!.trim()
+              : 'Jabatan belum diisi',
+        ].join(' \u2022 ');
 }
 
 class _ChatRow extends StatelessWidget {
@@ -655,113 +662,121 @@ class _ChatRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      child: SizedBox(
-        height: item.staffInfo.isEmpty ? 76 : 86,
-        child: Row(
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                StaffAvatar(
-                  userId: item.hasAvatar ? item.userId : null,
-                  radius: 24,
-                  backgroundColor: item.group
-                      ? const Color(0xFFFFE1CF)
-                      : const Color(0xFFF1EAE5),
-                  child: Text(
-                    item.initials,
-                    style: const TextStyle(
-                      color: Color(0xFFB94410),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                if (item.online)
-                  const Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: CircleAvatar(
-                      radius: 6,
-                      backgroundColor: Color(0xFF19A46D),
-                      child: CircleAvatar(
-                        radius: 4,
-                        backgroundColor: Color(0xFF19A46D),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: item.staffInfo.isEmpty ? 76 : 86,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  StaffAvatar(
+                    userId: item.hasAvatar ? item.userId : null,
+                    radius: 24,
+                    backgroundColor: item.group
+                        ? const Color(0xFFFFE1CF)
+                        : const Color(0xFFF1EAE5),
+                    child: Text(
+                      item.initials,
+                      style: const TextStyle(
+                        color: Color(0xFFB94410),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
                       ),
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.dark,
+                  if (item.online)
+                    const Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: CircleAvatar(
+                        radius: 6,
+                        backgroundColor: Color(0xFF19A46D),
+                        child: CircleAvatar(
+                          radius: 4,
+                          backgroundColor: Color(0xFF19A46D),
+                        ),
+                      ),
                     ),
-                  ),
-                  if (item.staffInfo.isNotEmpty) ...[
-                    const SizedBox(height: 3),
+                ],
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      item.staffInfo,
+                      item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 10,
-                        color: Color(0xFFB94410),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.dark,
+                      ),
+                    ),
+                    if (item.staffInfo.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        item.staffInfo,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFFB94410),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 5),
+                    Text(
+                      item.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.muted,
                       ),
                     ),
                   ],
-                  const SizedBox(height: 5),
-                  Text(
-                    item.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: AppTheme.muted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 7),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  item.time,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: item.unread > 0
-                        ? const Color(0xFFB94410)
-                        : AppTheme.muted,
-                  ),
                 ),
-                if (item.unread > 0) ...[
-                  const SizedBox(height: 7),
-                  CircleAvatar(
-                    radius: 11,
-                    backgroundColor: AppTheme.orange,
-                    child: Text(
-                      '${item.unread}',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
+              ),
+              const SizedBox(width: 7),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    item.time,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: item.unread > 0
+                          ? const Color(0xFFB94410)
+                          : AppTheme.muted,
                     ),
                   ),
+                  if (item.unread > 0) ...[
+                    const SizedBox(height: 7),
+                    CircleAvatar(
+                      radius: 11,
+                      backgroundColor: AppTheme.orange,
+                      child: Text(
+                        '${item.unread}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -800,7 +815,10 @@ class ChatDetailPage extends StatefulWidget {
 class _ChatDetailPageState extends State<ChatDetailPage>
     with WidgetsBindingObserver {
   final _controller = TextEditingController();
-  final _scroll = ScrollController();
+  final _scroll = AutoScrollController(axis: Axis.vertical);
+  bool _jumpingPin = false;
+  int? _highlightedMessage;
+  Timer? _highlightTimer;
   final _viewportKey = GlobalKey();
   final Map<String, GlobalKey> _messageAnchors = {};
   bool _positioned = false,
@@ -859,7 +877,10 @@ class _ChatDetailPageState extends State<ChatDetailPage>
     final first = !_positioned && latest != null;
     final changed = latest != _latestIdentity;
     if (first) _positioned = true;
-    if (first || _followNext || (changed && bottom)) {
+    if (_jumpingPin) {
+      _pendingFollow = false;
+      _pendingAnchor = null;
+    } else if (first || _followNext || (changed && bottom)) {
       _pendingFollow = true;
       _pendingInstant = _pendingInstant || first;
     } else if (changed || olderArrived) {
@@ -958,8 +979,64 @@ class _ChatDetailPageState extends State<ChatDetailPage>
     await _chat!.load(older: true);
   }
 
+  Future<void> _jumpToPinned() async {
+    final pinned = _pinnedMessage;
+    if (pinned == null || _jumpingPin || _chat == null) return;
+    setState(() {
+      _jumpingPin = true;
+      _historyInteraction = false;
+      _pendingFollow = false;
+      _pendingAnchor = null;
+    });
+    try {
+      final found = await _chat!.ensureMessageLoaded(pinned.id);
+      if (!mounted) return;
+      if (!found) {
+        _showError('Pesan tersemat tidak ditemukan atau sudah tidak tersedia.');
+        return;
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+      final index = _messages.indexWhere((message) => message.id == pinned.id);
+      if (index < 0) return;
+      await _scroll.scrollToIndex(
+        _messages.length - 1 - index,
+        preferPosition: AutoScrollPosition.middle,
+        duration: const Duration(milliseconds: 260),
+      );
+      if (!mounted) return;
+      final message = _messages.firstWhere(
+        (message) => message.id == pinned.id,
+      );
+      final target = _messageAnchors[_identity(message)]?.currentContext;
+      if (target == null || !target.mounted) {
+        _showError('Pesan belum dapat ditampilkan. Coba lagi.');
+        return;
+      }
+      await Scrollable.ensureVisible(
+        target,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+      if (!mounted) return;
+      _highlightTimer?.cancel();
+      setState(() => _highlightedMessage = pinned.id);
+      _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
+        if (mounted) setState(() => _highlightedMessage = null);
+      });
+    } on ApiException catch (e) {
+      _showError(e.message);
+    } catch (_) {
+      _showError('Pesan tersemat belum dapat dibuka. Silakan coba lagi.');
+    } finally {
+      if (mounted) setState(() => _jumpingPin = false);
+    }
+  }
+
   void _scheduleOlder() {
-    if (!mounted ||
+    if (_jumpingPin ||
+        !mounted ||
         !_positioned ||
         !_scroll.hasClients ||
         _pendingFollow ||
@@ -981,6 +1058,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _olderCheckScheduled = false;
       if (!mounted ||
+          _jumpingPin ||
           !_scroll.hasClients ||
           _scroll.position.extentAfter > 180 ||
           _animatingToLatest) {
@@ -993,6 +1071,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _scroll.dispose();
@@ -1277,6 +1356,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
       appBar: AppBar(
         backgroundColor: Colors.white,
         titleSpacing: 0,
+        toolbarHeight: widget.isGroup ? 56 : 72,
         title: InkWell(
           onTap: _openConversationInfo,
           borderRadius: BorderRadius.circular(12),
@@ -1309,15 +1389,18 @@ class _ChatDetailPageState extends State<ChatDetailPage>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (widget.staffInfo != null &&
-                        widget.staffInfo!.isNotEmpty)
-                      Text(
-                        widget.staffInfo!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: AppTheme.muted,
+                    if (!widget.isGroup)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          '${widget.department?.trim().isNotEmpty == true ? widget.department!.trim() : 'Departemen belum diisi'} \u2022 ${widget.position?.trim().isNotEmpty == true ? widget.position!.trim() : 'Jabatan belum diisi'}',
+                          key: const ValueKey('chat-header-staff-info'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.muted,
+                          ),
                         ),
                       ),
                   ],
@@ -1334,34 +1417,44 @@ class _ChatDetailPageState extends State<ChatDetailPage>
             Container(
               color: const Color(0xFFFFE8D9),
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.push_pin_rounded,
-                    color: Color(0xFFB94410),
-                    size: 17,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _pinnedMessage!.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+              child: InkWell(
+                key: const ValueKey('pinned-message-banner'),
+                onTap: _jumpingPin ? null : _jumpToPinned,
+                child: Row(
+                  children: [
+                    _jumpingPin
+                        ? const SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(
+                            Icons.push_pin_rounded,
+                            color: Color(0xFFB94410),
+                            size: 17,
+                          ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _pinnedMessage!.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Lepas sematan',
-                    onPressed: () => _handleMessageAction(
-                      _MessageAction.pin,
-                      _pinnedMessage!,
+                    IconButton(
+                      tooltip: 'Lepas sematan',
+                      onPressed: () => _handleMessageAction(
+                        _MessageAction.pin,
+                        _pinnedMessage!,
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 18),
                     ),
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           Expanded(
@@ -1425,17 +1518,29 @@ class _ChatDetailPageState extends State<ChatDetailPage>
                     }
                     final message = _messages[_messages.length - 1 - index];
                     final identity = _identity(message);
-                    return KeyedSubtree(
+                    return AutoScrollTag(
                       key: ValueKey(identity),
+                      controller: _scroll,
+                      index: index,
                       child: RepaintBoundary(
                         child: SizedBox(
                           key: _messageAnchors.putIfAbsent(
                             identity,
                             GlobalKey.new,
                           ),
-                          child: message.senderId == _chat?.userId
-                              ? _localBubble(message)
-                              : _bubble(message, false),
+                          child: AnimatedContainer(
+                            key: ValueKey('message-highlight-${message.id}'),
+                            duration: const Duration(milliseconds: 180),
+                            decoration: BoxDecoration(
+                              color: _highlightedMessage == message.id
+                                  ? const Color(0x33FFB300)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: message.senderId == _chat?.userId
+                                ? _localBubble(message)
+                                : _bubble(message, false),
+                          ),
                         ),
                       ),
                     );
@@ -1508,7 +1613,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
                           },
                           decoration: InputDecoration(
                             hintText: 'Tulis pesan...',
-                            suffixIcon: IconButton(
+                            prefixIcon: IconButton(
                               tooltip: 'Pilih emoji',
                               onPressed: _toggleEmojiPicker,
                               icon: const Icon(

@@ -77,6 +77,9 @@ void main() {
       expect(controller.hasMore, isFalse);
       await controller.load(older: true);
       expect(cursors, [null, '51', '51']);
+      expect(await controller.ensureMessageLoaded(49), isTrue);
+      expect(await controller.ensureMessageLoaded(40), isFalse);
+      expect(cursors, [null, '51', '51']);
       controller.dispose();
       session.dispose();
     },
