@@ -1,6 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:async';
+
 import '../../../app/theme.dart';
+import '../../../app/session_scope.dart';
+import '../../../core/network/api_client.dart';
+import '../data/bookmark_repository.dart';
 
 class BookmarkPage extends StatefulWidget {
   const BookmarkPage({super.key});
@@ -11,17 +16,110 @@ class BookmarkPage extends StatefulWidget {
 
 class _BookmarkPageState extends State<BookmarkPage> {
   String _query = '';
-  final Set<int> _removed = {};
+  List<BookmarkItem> _items = [];
+  final Set<int> _removing = {};
+  bool _started = false, _loading = false, _hasMore = false;
+  int _generation = 0;
+  String _cursor = '';
+  String? _error;
+  Timer? _debounce;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _generation++;
+    super.dispose();
+  }
+
+  Future<void> _load({bool append = false}) async {
+    if (append && (_loading || !_hasMore)) return;
+    final generation = ++_generation;
+    final repo = BookmarkRepository(SessionScope.of(context));
+    setState(() {
+      _loading = true;
+      _error = null;
+      if (!append) {
+        _items = [];
+        _hasMore = false;
+        _cursor = '';
+      }
+    });
+    try {
+      final page = await repo.list(
+        query: _query,
+        cursor: append ? _cursor : null,
+      );
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _items = append ? [..._items, ...page.items] : page.items;
+        _hasMore = page.hasMore;
+        _cursor = page.cursor;
+      });
+    } on ApiException catch (e) {
+      if (mounted && generation == _generation) {
+        setState(() => _error = e.message);
+      }
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(
+          () => _error = 'Bookmark belum dapat dimuat. Silakan coba lagi.',
+        );
+      }
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  void _search(String value) {
+    _query = value;
+    _generation++;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () => _load());
+  }
+
+  Future<void> _remove(BookmarkItem item) async {
+    if (_removing.contains(item.id)) return;
+    final repo = BookmarkRepository(SessionScope.of(context));
+    setState(() => _removing.add(item.id));
+    try {
+      await repo.remove(item);
+      if (!mounted) return;
+      _debounce?.cancel();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Bookmark dihapus.')));
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Bookmark gagal dihapus. Silakan coba lagi.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _removing.remove(item.id));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final items = sampleBookmarks.where((item) {
-      final search = _query.toLowerCase();
-      return !_removed.contains(item.id) &&
-          (item.message.toLowerCase().contains(search) ||
-              item.sender.toLowerCase().contains(search) ||
-              item.conversation.toLowerCase().contains(search));
-    }).toList();
+    final items = _items;
 
     return Column(
       children: [
@@ -67,7 +165,7 @@ class _BookmarkPageState extends State<BookmarkPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
           child: TextField(
-            onChanged: (value) => setState(() => _query = value),
+            onChanged: _search,
             decoration: InputDecoration(
               hintText: 'Cari pesan tersimpan',
               hintStyle: const TextStyle(
@@ -95,82 +193,66 @@ class _BookmarkPageState extends State<BookmarkPage> {
             ),
           ),
         ),
-        Expanded(
-          child: items.isEmpty
-              ? _EmptyBookmarks(isSearch: _query.isNotEmpty)
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) => _BookmarkCard(
-                    item: items[index],
-                    onRemove: () =>
-                        setState(() => _removed.add(items[index].id)),
-                  ),
+        if (_loading) const LinearProgressIndicator(),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+                TextButton(
+                  onPressed: () => _load(append: items.isNotEmpty),
+                  child: const Text('Coba lagi'),
                 ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _load(),
+            child: items.isEmpty
+                ? LayoutBuilder(
+                    builder: (context, constraints) => ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        if (!_loading && _error == null)
+                          SizedBox(
+                            height: constraints.maxHeight,
+                            child: _EmptyBookmarks(isSearch: _query.isNotEmpty),
+                          ),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                    itemCount: items.length + (_hasMore ? 1 : 0),
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) => index == items.length
+                        ? TextButton(
+                            onPressed: _loading
+                                ? null
+                                : () => _load(append: true),
+                            child: const Text('Muat lebih banyak'),
+                          )
+                        : _BookmarkCard(
+                            item: items[index],
+                            onRemove: _removing.contains(items[index].id)
+                                ? null
+                                : () => _remove(items[index]),
+                          ),
+                  ),
+          ),
         ),
       ],
     );
   }
 }
 
-class BookmarkItem {
-  const BookmarkItem({
-    required this.id,
-    required this.sender,
-    required this.initials,
-    required this.conversation,
-    required this.message,
-    required this.date,
-    required this.time,
-    this.group = false,
-  });
-  final int id;
-  final String sender;
-  final String initials;
-  final String conversation;
-  final String message;
-  final String date;
-  final String time;
-  final bool group;
-}
-
-const sampleBookmarks = [
-  BookmarkItem(
-    id: 1,
-    sender: 'Dewi Nuraini',
-    initials: 'DN',
-    conversation: 'Tim Kasir Outlet Gejayan',
-    message: 'Nota retur pagi sudah diverifikasi. Berkasnya bisa diambil di ruang admin.',
-    date: '18 Des 2026',
-    time: '09:42',
-    group: true,
-  ),
-  BookmarkItem(
-    id: 2,
-    sender: 'Budi Santoso',
-    initials: 'BS',
-    conversation: 'Budi Santoso',
-    message: 'Tolong cek rak promo depan kasir sebelum pergantian shift ya.',
-    date: '18 Des 2026',
-    time: '09:38',
-  ),
-  BookmarkItem(
-    id: 3,
-    sender: 'Siti Lestari',
-    initials: 'SL',
-    conversation: 'Koordinasi Stok Sudirman',
-    message: 'Stok susu UHT sudah masuk. Mohon dicatat pada laporan hari ini.',
-    date: '17 Des 2026',
-    time: '16:15',
-    group: true,
-  ),
-];
-
 class _BookmarkCard extends StatelessWidget {
   const _BookmarkCard({required this.item, required this.onRemove});
   final BookmarkItem item;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
