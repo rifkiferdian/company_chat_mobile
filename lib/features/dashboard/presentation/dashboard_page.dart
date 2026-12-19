@@ -55,7 +55,12 @@ class _DashboardPageState extends State<DashboardPage>
     });
     try {
       final data = await DashboardRepository(SessionScope.of(context)).load();
-      if (mounted) setState(() => _data = data);
+      if (mounted) {
+        setState(() {
+          _data = data;
+          _unreadOverride = null;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -110,6 +115,7 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   int _selectedTab = 0;
+  int? _unreadOverride;
   int _chatInitialTab = 0;
 
   @override
@@ -146,6 +152,9 @@ class _DashboardPageState extends State<DashboardPage>
                   ? ChatPage(
                       key: ValueKey(_chatInitialTab),
                       initialTab: _chatInitialTab,
+                      onUnreadChanged: (value) {
+                        if (mounted) setState(() => _unreadOverride = value);
+                      },
                     )
                   : _selectedTab == 2
                   ? const AnnouncementPage()
@@ -157,6 +166,8 @@ class _DashboardPageState extends State<DashboardPage>
         ),
       ),
       bottomNavigationBar: _BottomNav(
+        unread: _unreadOverride ?? _data?.unread ?? 0,
+        hasAnnouncements: _data?.announcements.isNotEmpty ?? false,
         selectedTab: _selectedTab,
         onSelect: (index) => setState(() => _selectedTab = index),
       ),
@@ -192,7 +203,7 @@ class _DashboardPageState extends State<DashboardPage>
                   filled: true,
                   label: 'Belum dibaca',
                   icon: Icons.mark_unread_chat_alt_outlined,
-                  count: _data?.unread.toString() ?? '-',
+                  count: (_unreadOverride ?? _data?.unread)?.toString() ?? '-',
                   unit: 'pesan',
                   footer: 'Lihat percakapan',
                 ),
@@ -637,7 +648,14 @@ class _QuickAccess extends StatelessWidget {
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.selectedTab, required this.onSelect});
+  const _BottomNav({
+    required this.selectedTab,
+    required this.onSelect,
+    required this.unread,
+    required this.hasAnnouncements,
+  });
+  final int unread;
+  final bool hasAnnouncements;
   final int selectedTab;
   final ValueChanged<int> onSelect;
 
@@ -692,15 +710,15 @@ class _BottomNav extends StatelessWidget {
                           clipBehavior: Clip.none,
                           children: [
                             Icon(items[index].$1, size: 21, color: color),
-                            if (index == 1)
-                              const Positioned(
+                            if (index == 1 && unread > 0)
+                              Positioned(
                                 right: -11,
                                 top: -5,
                                 child: CircleAvatar(
                                   radius: 8,
                                   backgroundColor: AppTheme.orange,
                                   child: Text(
-                                    '4',
+                                    unread > 99 ? '99+' : '$unread',
                                     style: TextStyle(
                                       fontSize: 9,
                                       color: Colors.white,
@@ -708,7 +726,7 @@ class _BottomNav extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            if (index == 2)
+                            if (index == 2 && hasAnnouncements)
                               const Positioned(
                                 right: -5,
                                 top: 0,

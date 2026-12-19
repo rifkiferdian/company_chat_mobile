@@ -3,13 +3,28 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:async';
+
 import '../../../app/theme.dart';
+import '../../../app/session_scope.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/widgets/staff_avatar.dart';
+import '../data/chat_repository.dart';
+import '../data/chat_realtime.dart';
+import '../application/conversation_controller.dart';
 import 'conversation_info_page.dart';
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, this.initialTab = 0});
+  const ChatPage({
+    super.key,
+    this.initialTab = 0,
+    this.realtimeFactory,
+    this.onUnreadChanged,
+  });
 
   final int initialTab;
+  final RealtimeFactory? realtimeFactory;
+  final ValueChanged<int>? onUnreadChanged;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -19,7 +34,122 @@ class _ChatPageState extends State<ChatPage> {
   late int _tab = widget.initialTab;
   String _query = '';
   final _searchController = TextEditingController();
-  final List<_ChatItem> _createdGroups = [];
+  List<_ChatItem> _conversations = [], _contacts = [];
+  List<_ChatItem> get _groups =>
+      _conversations.where((item) => item.group).toList();
+  bool _started = false, _loading = false;
+  int _generation = 0;
+  String? _error;
+  Timer? _debounce;
+  ChatRealtime? _realtime;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+      _realtime = (widget.realtimeFactory ?? ChatRealtime.new)(
+        SessionScope.of(context),
+        (_) {
+          _debounce?.cancel();
+          _debounce = Timer(const Duration(milliseconds: 350), _load);
+        },
+      );
+      _realtime!.connect();
+    }
+  }
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    final repo = ChatRepository(SessionScope.of(context));
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final values = await Future.wait([
+        repo.conversations(),
+        repo.unread(),
+        repo.people(_tab == 2 ? _query : ''),
+      ]);
+      final unread = {
+        for (final item in values[1])
+          item['conversation_id'] as int: item['count'] as int,
+      };
+      final online = await repo.online(
+        values[2].map((p) => p['id'] as int).toList(),
+      );
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _contacts = values[2]
+            .map((p) => _ChatItem.person(p, online: online.contains(p['id'])))
+            .toList();
+        _conversations = values[0].map((c) {
+          final peer = c['peer'] as Map<String, dynamic>;
+          return _ChatItem(
+            initialsOf(peer['name'] as String),
+            peer['name'] as String,
+            c['preview'] as String,
+            '',
+            id: c['id'] as int,
+            userId: peer['id'] as int,
+            unread: unread[c['id']] ?? 0,
+            group: c['type'] == 'GROUP',
+            department: peer['department_name'] as String?,
+            position: peer['job_title'] as String?,
+            online: online.contains(peer['id']),
+            hasAvatar: peer['avatar_url'] != null,
+          );
+        }).toList();
+      });
+      widget.onUnreadChanged?.call(
+        unread.values.fold(0, (sum, count) => sum + count),
+      );
+    } on ApiException catch (e) {
+      if (mounted && generation == _generation) {
+        setState(() => _error = e.message);
+      }
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(() => _error = 'Daftar chat belum dapat dimuat.');
+      }
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _open(_ChatItem item) async {
+    try {
+      final id =
+          item.id ??
+          await ChatRepository(SessionScope.of(context)).direct(item.userId!);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatDetailPage(
+            conversationId: id,
+            name: item.name,
+            initials: item.initials,
+            staffInfo: item.group ? null : item.staffInfo,
+            isGroup: item.group,
+            department: item.department,
+            position: item.position,
+            online: item.online,
+            avatarUserId: item.hasAvatar ? item.userId : null,
+          ),
+        ),
+      );
+      if (mounted) _load();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
 
   Future<void> _createGroup() async {
     final name = await Navigator.of(
@@ -27,19 +157,19 @@ class _ChatPageState extends State<ChatPage> {
     ).push<String>(MaterialPageRoute(builder: (_) => const CreateGroupPage()));
     if (!mounted || name == null) return;
     setState(() {
-      _createdGroups.insert(
-        0,
-        _ChatItem('GR', name, 'Grup baru', 'Baru', group: true),
-      );
       _tab = 1;
       _query = '';
       _searchController.clear();
     });
+    _load();
   }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _debounce?.cancel();
+    _realtime?.dispose();
+    _generation++;
     super.dispose();
   }
 
@@ -47,7 +177,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     final data = switch (_tab) {
       0 => _conversations,
-      1 => [..._createdGroups, ..._groups],
+      1 => _groups,
       _ => _contacts,
     };
     final filtered = data
@@ -88,7 +218,10 @@ class _ChatPageState extends State<ChatPage> {
               IconButton.filledTonal(
                 onPressed: _tab == 1
                     ? _createGroup
-                    : () => setState(() => _tab = 2),
+                    : () {
+                        setState(() => _tab = 2);
+                        _load();
+                      },
                 tooltip: _tab == 1 ? 'Buat grup' : 'Cari kontak',
                 style: IconButton.styleFrom(
                   backgroundColor: const Color(0xFFFFE8D9),
@@ -110,7 +243,11 @@ class _ChatPageState extends State<ChatPage> {
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 15),
           child: TextField(
             controller: _searchController,
-            onChanged: (value) => setState(() => _query = value),
+            onChanged: (value) {
+              setState(() => _query = value);
+              _debounce?.cancel();
+              _debounce = Timer(const Duration(milliseconds: 350), _load);
+            },
             decoration: InputDecoration(
               hintText: _tab == 2
                   ? 'Cari nama atau kode pegawai'
@@ -129,6 +266,7 @@ class _ChatPageState extends State<ChatPage> {
                       onPressed: () {
                         _searchController.clear();
                         setState(() => _query = '');
+                        _load();
                       },
                       icon: const Icon(Icons.close_rounded),
                     ),
@@ -165,11 +303,14 @@ class _ChatPageState extends State<ChatPage> {
                 child: Padding(
                   padding: EdgeInsets.only(right: index == 2 ? 0 : 7),
                   child: InkWell(
-                    onTap: () => setState(() {
-                      _tab = index;
-                      _query = '';
-                      _searchController.clear();
-                    }),
+                    onTap: () {
+                      setState(() {
+                        _tab = index;
+                        _query = '';
+                        _searchController.clear();
+                      });
+                      _load();
+                    },
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
                       height: 38,
@@ -215,6 +356,14 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         const SizedBox(height: 17),
+        if (_loading) const LinearProgressIndicator(),
+        if (_error != null)
+          Column(
+            children: [
+              Text(_error!),
+              TextButton(onPressed: _load, child: const Text('Coba lagi')),
+            ],
+          ),
         if (_tab == 1)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 13),
@@ -236,44 +385,39 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
         Expanded(
-          child: filtered.isEmpty
-              ? const Center(
-                  child: Text(
-                    'Tidak ada hasil yang ditemukan',
-                    style: TextStyle(color: AppTheme.muted),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 3,
-                  ),
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const Divider(
-                    height: 1,
-                    indent: 62,
-                    color: Color(0xFFF0EAE5),
-                  ),
-                  itemBuilder: (context, index) {
-                    final item = filtered[index];
-                    return _ChatRow(
-                      item: item,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ChatDetailPage(
-                            name: item.name,
-                            initials: item.initials,
-                            staffInfo: item.group ? null : item.staffInfo,
-                            isGroup: item.group,
-                            department: item.department,
-                            position: item.position,
-                            online: item.online,
-                          ),
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: filtered.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      const Center(
+                        child: Text(
+                          'Tidak ada hasil yang ditemukan',
+                          style: TextStyle(color: AppTheme.muted),
                         ),
                       ),
-                    );
-                  },
-                ),
+                    ],
+                  )
+                : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 3,
+                    ),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const Divider(
+                      height: 1,
+                      indent: 62,
+                      color: Color(0xFFF0EAE5),
+                    ),
+                    itemBuilder: (context, index) {
+                      final item = filtered[index];
+                      return _ChatRow(item: item, onTap: () => _open(item));
+                    },
+                  ),
+          ),
         ),
       ],
     );
@@ -290,11 +434,69 @@ class CreateGroupPage extends StatefulWidget {
 class _CreateGroupPageState extends State<CreateGroupPage> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final Set<String> _selected = {};
+  final Set<int> _selected = {};
+  List<_ChatItem> _contacts = [];
+  bool _started = false, _busy = false;
+  String? _error;
+  Timer? _searchTimer;
+  int _generation = 0;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _loadPeople('');
+    }
+  }
+
+  Future<void> _loadPeople(String query) async {
+    final generation = ++_generation;
+    setState(() => _error = null);
+    try {
+      final people = await ChatRepository(SessionScope.of(context))
+          .people(query);
+      if (mounted && generation == _generation) {
+        setState(
+          () => _contacts = people.map((p) => _ChatItem.person(p)).toList(),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Kontak belum dapat dimuat.');
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_busy || !_formKey.currentState!.validate()) return;
+    if (_selected.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih minimal satu anggota')),
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ChatRepository(SessionScope.of(context))
+          .createGroup(_nameController.text.trim(), _selected.toList());
+      if (mounted) Navigator.pop(context, _nameController.text.trim());
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Grup gagal dibuat.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _searchTimer?.cancel();
+    _generation++;
     super.dispose();
   }
 
@@ -341,6 +543,18 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
               style: const TextStyle(fontSize: 12, color: AppTheme.muted),
             ),
             const SizedBox(height: 10),
+            if (_error != null)
+              Text(_error!, style: const TextStyle(color: Colors.red)),
+            TextField(
+              decoration: const InputDecoration(hintText: 'Cari anggota'),
+              onChanged: (value) {
+                _searchTimer?.cancel();
+                _searchTimer = Timer(
+                  const Duration(milliseconds: 350),
+                  () => _loadPeople(value),
+                );
+              },
+            ),
             for (final person in _contacts)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -355,13 +569,13 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                   person.subtitle,
                   style: const TextStyle(fontSize: 11),
                 ),
-                value: _selected.contains(person.name),
+                value: _selected.contains(person.userId),
                 activeColor: AppTheme.orange,
                 onChanged: (value) => setState(() {
                   if (value == true) {
-                    _selected.add(person.name);
+                    if (_selected.length < 99) _selected.add(person.userId!);
                   } else {
-                    _selected.remove(person.name);
+                    _selected.remove(person.userId);
                   }
                 }),
               ),
@@ -374,16 +588,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
           child: SizedBox(
             height: 52,
             child: FilledButton(
-              onPressed: () {
-                if (!_formKey.currentState!.validate()) return;
-                if (_selected.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Pilih minimal satu anggota')),
-                  );
-                  return;
-                }
-                Navigator.of(context).pop(_nameController.text.trim());
-              },
+              onPressed: _busy ? null : _submit,
               style: FilledButton.styleFrom(backgroundColor: AppTheme.orange),
               child: const Text('Buat grup'),
             ),
@@ -405,6 +610,9 @@ class _ChatItem {
     this.group = false,
     this.department,
     this.position,
+    this.id,
+    this.userId,
+    this.hasAvatar = false,
   });
   final String initials;
   final String name;
@@ -415,111 +623,27 @@ class _ChatItem {
   final bool group;
   final String? department;
   final String? position;
+  final int? id, userId;
+  final bool hasAvatar;
+  factory _ChatItem.person(Map<String, dynamic> p, {bool online = false}) =>
+      _ChatItem(
+        initialsOf(p['name'] as String),
+        p['name'] as String,
+        p['employee_code'] as String,
+        '',
+        userId: p['id'] as int,
+        department: p['department_name'] as String?,
+        position: p['job_title'] as String?,
+        online: online,
+        hasAvatar: p['avatar_url'] != null,
+      );
 
-  String get staffInfo =>
-      department == null || position == null ? '' : '$department • $position';
+  String get staffInfo => [department, position]
+      .whereType<String>()
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .join(' \u2022 ');
 }
-
-const _conversations = [
-  _ChatItem(
-    'TG',
-    'Tim Kasir Outlet Gejayan',
-    'Dewi: Nota retur pagi sudah diverifikasi',
-    '09:42',
-    unread: 3,
-    group: true,
-  ),
-  _ChatItem(
-    'BS',
-    'Budi Santoso',
-    'Tolong cek rak promo depan kasir ya',
-    '09:38',
-    unread: 1,
-    online: true,
-    department: 'Operasional',
-    position: 'Staff Kasir',
-  ),
-  _ChatItem(
-    'KS',
-    'Koordinasi Stok Sudirman',
-    'Anda: Baik, stok susu UHT sudah masuk',
-    'Kemarin',
-    group: true,
-  ),
-  _ChatItem(
-    'DN',
-    'Dewi Nuraini',
-    'Terima kasih, Rina!',
-    'Kemarin',
-    online: true,
-    department: 'Operasional',
-    position: 'Staff Kasir',
-  ),
-  _ChatItem(
-    'AP',
-    'Andi Pratama',
-    'Foto sudah saya kirim',
-    'Senin',
-    department: 'Gudang',
-    position: 'Staff Gudang',
-  ),
-];
-
-const _groups = [
-  _ChatItem(
-    'TG',
-    'Tim Kasir Outlet Gejayan',
-    '12 anggota • 3 pesan belum dibaca',
-    '09:42',
-    unread: 3,
-    group: true,
-  ),
-  _ChatItem(
-    'KS',
-    'Koordinasi Stok Sudirman',
-    '8 anggota',
-    'Kemarin',
-    group: true,
-  ),
-  _ChatItem('OP', 'Operasional Pagi', '24 anggota', 'Senin', group: true),
-];
-
-const _contacts = [
-  _ChatItem(
-    'DN',
-    'Dewi Nuraini',
-    'STF-0024',
-    '',
-    online: true,
-    department: 'Operasional',
-    position: 'Staff Kasir',
-  ),
-  _ChatItem(
-    'AP',
-    'Andi Pratama',
-    'STF-0019',
-    '',
-    department: 'Gudang',
-    position: 'Staff Gudang',
-  ),
-  _ChatItem(
-    'SL',
-    'Siti Lestari',
-    'STF-0041',
-    '',
-    online: true,
-    department: 'Operasional',
-    position: 'Supervisor',
-  ),
-  _ChatItem(
-    'FR',
-    'Fajar Ramadhan',
-    'STF-0037',
-    '',
-    department: 'Operasional',
-    position: 'Staff',
-  ),
-];
 
 class _ChatRow extends StatelessWidget {
   const _ChatRow({required this.item, required this.onTap});
@@ -537,7 +661,8 @@ class _ChatRow extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                CircleAvatar(
+                StaffAvatar(
+                  userId: item.hasAvatar ? item.userId : null,
                   radius: 24,
                   backgroundColor: item.group
                       ? const Color(0xFFFFE1CF)
@@ -647,6 +772,9 @@ class ChatDetailPage extends StatefulWidget {
     super.key,
     required this.name,
     required this.initials,
+    required this.conversationId,
+    this.controller,
+    this.avatarUserId,
     this.staffInfo,
     this.isGroup = false,
     this.department,
@@ -654,6 +782,9 @@ class ChatDetailPage extends StatefulWidget {
     this.online = false,
   });
   final String name;
+  final int conversationId;
+  final ConversationController? controller;
+  final int? avatarUserId;
   final String initials;
   final String? staffInfo;
   final bool isGroup;
@@ -665,40 +796,230 @@ class ChatDetailPage extends StatefulWidget {
   State<ChatDetailPage> createState() => _ChatDetailPageState();
 }
 
-class _ChatDetailPageState extends State<ChatDetailPage> {
+class _ChatDetailPageState extends State<ChatDetailPage>
+    with WidgetsBindingObserver {
   final _controller = TextEditingController();
-  final List<_LocalMessage> _messages = [];
-  final Set<int> _starredMessages = {};
-  _LocalMessage? _replyTo;
-  _LocalMessage? _pinnedMessage;
-  int _nextMessageId = 1;
+  final _scroll = ScrollController();
+  final _viewportKey = GlobalKey();
+  final Map<String, GlobalKey> _messageAnchors = {};
+  bool _positioned = false,
+      _scrollFramePending = false,
+      _pendingFollow = false,
+      _pendingInstant = false,
+      _followNext = false;
+  String? _latestIdentity;
+  String? _oldestIdentity;
+  ({GlobalKey key, double y})? _pendingAnchor;
+  bool _olderCheckScheduled = false,
+      _historyInteraction = false,
+      _animatingToLatest = false;
+  ConversationController? _chat;
+  List<ChatMessage> get _messages => _chat?.messages ?? [];
+  Set<int> get _starredMessages => _chat?.starred ?? {};
+  ChatMessage? _replyTo;
+  ChatMessage? get _pinnedMessage => _chat?.pinned;
+  bool _uploading = false;
+  int _readThrough = 0;
   bool _showEmojiPicker = false;
   static const _maxAttachmentBytes = 20 * 1024 * 1024;
-  static const _incomingMessage = _LocalMessage(
-    id: 0,
-    text: 'Halo, ada yang bisa dibantu?',
-  );
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _chat?.load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_chat == null) {
+      _chat =
+          widget.controller ??
+                ConversationController(
+                  ChatRepository(SessionScope.of(context)),
+                  widget.conversationId,
+                  group: widget.isGroup,
+                )
+            ..addListener(_changed);
+      _chat!.start(realtime: widget.controller == null);
+    }
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final bottom = !_scroll.hasClients || _scroll.offset <= 80;
+    final latest = _messages.isEmpty ? null : _identity(_messages.last);
+    final oldest = _messages.isEmpty ? null : _identity(_messages.first);
+    final olderArrived = _oldestIdentity != null && oldest != _oldestIdentity;
+    final first = !_positioned && latest != null;
+    final changed = latest != _latestIdentity;
+    if (first) _positioned = true;
+    if (first || _followNext || (changed && bottom)) {
+      _pendingFollow = true;
+      _pendingInstant = _pendingInstant || first;
+    } else if (changed || olderArrived) {
+      _pendingAnchor ??= _captureAnchor();
+    }
+    _followNext = false;
+    _latestIdentity = latest;
+    _oldestIdentity = oldest;
+    setState(() {});
+    if (_scrollFramePending) return;
+    _scrollFramePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollFramePending = false;
+      if (!mounted) return;
+      final follow = _pendingFollow,
+          instant = _pendingInstant,
+          anchor = _pendingAnchor;
+      _pendingFollow = false;
+      _pendingInstant = false;
+      _pendingAnchor = null;
+      if (_scroll.hasClients) {
+        if (follow) {
+          if (instant) {
+            _scroll.jumpTo(0);
+          } else if (_scroll.offset.abs() > 0.5) {
+            _animatingToLatest = true;
+            _scroll
+                .animateTo(
+                  0,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                )
+                .whenComplete(() {
+                  _animatingToLatest = false;
+                  if (mounted) _markRead();
+                });
+          }
+        } else if (anchor != null) {
+          final box = anchor.key.currentContext?.findRenderObject();
+          if (box is RenderBox && box.attached) {
+            final delta = anchor.y - box.localToGlobal(Offset.zero).dy;
+            final target = (_scroll.offset + delta)
+                .clamp(0.0, _scroll.position.maxScrollExtent)
+                .toDouble();
+            if ((target - _scroll.offset).abs() > 0.5) _scroll.jumpTo(target);
+          }
+        }
+      }
+      _markRead();
+      if (_historyInteraction) _scheduleOlder();
+    });
+  }
+
+  String _identity(ChatMessage message) => message.clientId.isEmpty
+      ? 'id:${message.id}'
+      : 'client:${message.clientId}';
+  ({GlobalKey key, double y})? _captureAnchor() {
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox) return null;
+    final top = viewport.localToGlobal(Offset.zero).dy;
+    final bottom = top + viewport.size.height;
+    ({GlobalKey key, double y})? result;
+    for (final key in _messageAnchors.values) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached) continue;
+      final y = box.localToGlobal(Offset.zero).dy;
+      if (y >= top && y < bottom && (result == null || y < result.y)) {
+        result = (key: key, y: y);
+      }
+    }
+    return result;
+  }
+
+  void _markRead() {
+    if (!mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? false) ||
+        (WidgetsBinding.instance.lifecycleState != null &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed)) {
+      return;
+    }
+    if (!_positioned || (_scroll.hasClients && _scroll.offset > 80)) return;
+    final ids = _messages.where((m) => m.id > 0).map((m) => m.id).toList();
+    if (ids.isEmpty) return;
+    final through = ids.reduce((a, b) => a > b ? a : b);
+    if (through <= _readThrough) return;
+    _readThrough = through;
+    _chat!.repo.read(widget.conversationId, through).catchError((Object _) {
+      _readThrough = 0;
+    });
+  }
+
+  Future<void> _older() async {
+    if (_chat == null || _chat!.loading || !_chat!.hasMore) return;
+    _pendingAnchor ??= _captureAnchor();
+    await _chat!.load(older: true);
+  }
+
+  void _scheduleOlder() {
+    if (!mounted ||
+        !_positioned ||
+        !_scroll.hasClients ||
+        _pendingFollow ||
+        _animatingToLatest) {
+      return;
+    }
+    // reverse:true puts the oldest loaded message at maxScrollExtent.
+    if (_scroll.position.extentAfter > 180 || _scroll.offset <= 80) {
+      _historyInteraction = false;
+      return;
+    }
+    if (_chat?.hasMore != true || _chat?.error != null) {
+      _historyInteraction = false;
+      return;
+    }
+    _historyInteraction = true;
+    if (_olderCheckScheduled || _chat!.loading) return;
+    _olderCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _olderCheckScheduled = false;
+      if (!mounted ||
+          !_scroll.hasClients ||
+          _scroll.position.extentAfter > 180 ||
+          _animatingToLatest) {
+        return;
+      }
+      _older();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
+    _scroll.dispose();
+    _chat?.removeListener(_changed);
+    _chat?.dispose();
     super.dispose();
   }
 
-  void _send() {
+  Future<void> _send() async {
     final message = _controller.text.trim();
     if (message.isEmpty) return;
-    setState(() {
-      _messages.add(
-        _LocalMessage(
-          id: _nextMessageId++,
-          text: message,
-          replyTo: _replyTo?.text,
-        ),
-      );
-      _replyTo = null;
-    });
+    if (message.runes.length > 4000) {
+      _showError('Pesan maksimal 4000 karakter.');
+      return;
+    }
+    if ((_chat?.userId ?? 0) == 0) {
+      _showError('Tunggu percakapan selesai dimuat.');
+      return;
+    }
+    final reply = _replyTo;
+    _followNext = true;
+    setState(() => _replyTo = null);
     _controller.clear();
+    try {
+      await _chat!.send(message, reply: reply);
+    } on ApiException catch (e) {
+      _showError(e.message);
+    }
   }
 
   void _showError(String message) {
@@ -720,15 +1041,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
       }
       final bytes = await photo.readAsBytes();
       if (!mounted) return;
-      setState(
-        () => _messages.add(
-          _LocalMessage(
-            id: _nextMessageId++,
-            text: source == ImageSource.camera ? 'Foto dari kamera' : 'Foto',
-            imageBytes: bytes,
-          ),
-        ),
-      );
+      await _upload(bytes, photo.name);
     } catch (_) {
       _showError('Foto tidak dapat dibuka. Periksa izin kamera atau galeri.');
     }
@@ -749,17 +1062,31 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
         return;
       }
       if (!mounted) return;
-      setState(
-        () => _messages.add(
-          _LocalMessage(id: _nextMessageId++, text: file.name, isFile: true),
-        ),
-      );
+      await _upload(await file.readAsBytes(), file.name);
     } catch (_) {
       _showError('File tidak dapat dibuka. Coba lagi.');
     }
   }
 
+  Future<void> _upload(Uint8List bytes, String name) async {
+    if (_uploading) return;
+    setState(() => _uploading = true);
+    try {
+      _followNext = true;
+      await _chat!.upload(bytes, name);
+    } on ApiException catch (e) {
+      _followNext = false;
+      _showError(e.message);
+    } catch (_) {
+      _followNext = false;
+      _showError('Lampiran gagal dikirim.');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
   void _showAttachmentMenu() {
+    if (_uploading) return;
     FocusScope.of(context).unfocus();
     setState(() => _showEmojiPicker = false);
     showModalBottomSheet<void>(
@@ -835,10 +1162,12 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
     );
   }
 
-  void _openConversationInfo() {
-    Navigator.of(context).push(
+  Future<void> _openConversationInfo() async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ConversationInfoPage(
+          conversationId: widget.conversationId,
+          avatarUserId: widget.avatarUserId,
           name: widget.name,
           initials: widget.initials,
           isGroup: widget.isGroup,
@@ -848,64 +1177,95 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
         ),
       ),
     );
+    if (mounted) _markRead();
   }
 
   Future<void> _handleMessageAction(
     _MessageAction action,
-    _LocalMessage message,
+    ChatMessage message,
   ) async {
-    switch (action) {
-      case _MessageAction.reply:
-        setState(() => _replyTo = message);
-      case _MessageAction.forward:
-        final destination = await showModalBottomSheet<String>(
-          context: context,
-          showDragHandle: true,
-          builder: (sheetContext) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const ListTile(
-                  title: Text(
-                    'Teruskan pesan ke',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                for (final name in const [
-                  'Budi Santoso',
-                  'Dewi Nuraini',
-                  'Tim Kasir Outlet Gejayan',
-                ])
-                  ListTile(
-                    leading: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      color: AppTheme.orange,
+    try {
+      switch (action) {
+        case _MessageAction.reply:
+          setState(() => _replyTo = message);
+        case _MessageAction.forward:
+          final people = await _chat!.repo.people();
+          if (!mounted) return;
+          final destination = await showModalBottomSheet<int>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => SafeArea(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const ListTile(
+                      title: Text(
+                        'Teruskan pesan ke',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                    title: Text(name),
-                    onTap: () => Navigator.pop(sheetContext, name),
-                  ),
+                    for (final person in people)
+                      ListTile(
+                        leading: const Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          color: AppTheme.orange,
+                        ),
+                        title: Text(person['name'] as String),
+                        onTap: () =>
+                            Navigator.pop(sheetContext, person['id'] as int),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          if (destination != null && mounted) {
+            await _chat!.repo.forward(
+              widget.conversationId,
+              message.id,
+              destination,
+            );
+            _showError('Pesan diteruskan.');
+          }
+        case _MessageAction.star:
+          await _chat!.flag(
+            message,
+            'star',
+            !_starredMessages.contains(message.id),
+          );
+        case _MessageAction.pin:
+          await _chat!.flag(message, 'pin', _pinnedMessage?.id != message.id);
+        case _MessageAction.edit:
+          final input = TextEditingController(text: message.text);
+          final value = await showDialog<String>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Edit pesan'),
+              content: TextField(controller: input, maxLength: 4000),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, input.text),
+                  child: const Text('Simpan'),
+                ),
               ],
             ),
-          ),
-        );
-        if (destination != null && mounted) {
-          _showError('Pratinjau teruskan ke $destination (belum dikirim)');
-        }
-      case _MessageAction.star:
-        setState(() {
-          if (!_starredMessages.add(message.id)) {
-            _starredMessages.remove(message.id);
+          );
+          if (value != null) {
+            await _chat!.edit(message, value);
           }
-        });
-      case _MessageAction.pin:
-        setState(
-          () => _pinnedMessage = _pinnedMessage?.id == message.id
-              ? null
-              : message,
-        );
-      case _MessageAction.copy:
-        await Clipboard.setData(ClipboardData(text: message.text));
-        _showError('Pesan disalin');
+        case _MessageAction.copy:
+          await Clipboard.setData(ClipboardData(text: message.text));
+          _showError('Pesan disalin');
+      }
+    } on ApiException catch (e) {
+      _showError(e.message);
+    } catch (_) {
+      _showError('Tindakan pesan gagal. Silakan coba lagi.');
     }
   }
 
@@ -921,7 +1281,8 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
           borderRadius: BorderRadius.circular(12),
           child: Row(
             children: [
-              CircleAvatar(
+              StaffAvatar(
+                userId: widget.avatarUserId,
                 radius: 17,
                 backgroundColor: const Color(0xFFFFE1CF),
                 child: Text(
@@ -967,6 +1328,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
       ),
       body: Column(
         children: [
+          if (_uploading) const LinearProgressIndicator(),
           if (_pinnedMessage != null)
             Container(
               color: const Color(0xFFFFE8D9),
@@ -992,26 +1354,93 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                   ),
                   IconButton(
                     tooltip: 'Lepas sematan',
-                    onPressed: () => setState(() => _pinnedMessage = null),
+                    onPressed: () => _handleMessageAction(
+                      _MessageAction.pin,
+                      _pinnedMessage!,
+                    ),
                     icon: const Icon(Icons.close_rounded, size: 18),
                   ),
                 ],
               ),
             ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                const Center(
-                  child: Text(
-                    'Hari ini',
-                    style: TextStyle(fontSize: 11, color: AppTheme.muted),
-                  ),
+            child: SizedBox.expand(
+              key: _viewportKey,
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  _markRead();
+                  if (notification.depth == 0 &&
+                      (notification is ScrollUpdateNotification ||
+                          notification is OverscrollNotification ||
+                          notification is ScrollEndNotification)) {
+                    _scheduleOlder();
+                  }
+                  return false;
+                },
+                child: ListView.builder(
+                  controller: _scroll,
+                  reverse: true,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _messages.length + 1,
+                  findChildIndexCallback: (key) {
+                    if (key is! ValueKey<String>) return null;
+                    if (key.value == 'history-controls') {
+                      return _messages.length;
+                    }
+                    final index = _messages.indexWhere(
+                      (m) => _identity(m) == key.value,
+                    );
+                    return index < 0 ? null : _messages.length - 1 - index;
+                  },
+                  itemBuilder: (context, index) {
+                    if (index == _messages.length) {
+                      return Column(
+                        key: const ValueKey('history-controls'),
+                        children: [
+                          if (_chat?.loading == true)
+                            const LinearProgressIndicator(),
+                          if (_chat?.error != null)
+                            Column(
+                              children: [
+                                Text(_chat!.error!),
+                                TextButton(
+                                  onPressed: () => _chat!.failedOlder
+                                      ? _older()
+                                      : _chat!.load(),
+                                  child: const Text('Coba lagi'),
+                                ),
+                              ],
+                            ),
+                          if (_chat?.hasMore == true)
+                            TextButton(
+                              onPressed: _chat!.loading ? null : _older,
+                              child: const Text('Pesan lebih lama'),
+                            ),
+                          const SizedBox(height: 20),
+                        ],
+                      );
+                    }
+                    final message = _messages[_messages.length - 1 - index];
+                    final identity = _identity(message);
+                    return KeyedSubtree(
+                      key: ValueKey(identity),
+                      child: RepaintBoundary(
+                        child: SizedBox(
+                          key: _messageAnchors.putIfAbsent(
+                            identity,
+                            GlobalKey.new,
+                          ),
+                          child: message.senderId == _chat?.userId
+                              ? _localBubble(message)
+                              : _bubble(message, false),
+                        ),
+                      ),
+                    );
+                  },
                 ),
-                const SizedBox(height: 20),
-                _bubble(_incomingMessage, false),
-                for (final message in _messages) _localBubble(message),
-              ],
+              ),
             ),
           ),
           SafeArea(
@@ -1101,7 +1530,7 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                       ),
                       const SizedBox(width: 8),
                       IconButton.filled(
-                        onPressed: _send,
+                        onPressed: (_chat?.userId ?? 0) == 0 ? null : _send,
                         style: IconButton.styleFrom(
                           backgroundColor: AppTheme.orange,
                         ),
@@ -1121,30 +1550,30 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                 crossAxisCount: 8,
                 children: [
                   for (final emoji in const [
-                    '😀',
-                    '😄',
-                    '😂',
-                    '😊',
-                    '😍',
-                    '🥰',
-                    '😎',
-                    '🤔',
-                    '😢',
-                    '😭',
-                    '😮',
-                    '😅',
-                    '😇',
-                    '😉',
-                    '😋',
-                    '🙌',
-                    '👍',
-                    '👏',
-                    '🙏',
-                    '💪',
-                    '👋',
-                    '❤️',
-                    '🔥',
-                    '✨',
+                    '\u{1F600}',
+                    '\u{1F604}',
+                    '\u{1F602}',
+                    '\u{1F60A}',
+                    '\u{1F60D}',
+                    '\u{1F970}',
+                    '\u{1F60E}',
+                    '\u{1F914}',
+                    '\u{1F622}',
+                    '\u{1F62D}',
+                    '\u{1F62E}',
+                    '\u{1F605}',
+                    '\u{1F607}',
+                    '\u{1F609}',
+                    '\u{1F60B}',
+                    '\u{1F64C}',
+                    '\u{1F44D}',
+                    '\u{1F44F}',
+                    '\u{1F64F}',
+                    '\u{1F4AA}',
+                    '\u{1F44B}',
+                    '\u{2764}',
+                    '\u{1F525}',
+                    '\u{2728}',
                   ])
                     InkWell(
                       onTap: () => _insertEmoji(emoji),
@@ -1163,13 +1592,17 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
     );
   }
 
-  Widget _bubble(_LocalMessage message, bool mine) => Align(
+  Widget _bubble(ChatMessage message, bool mine) => Align(
     alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          constraints: const BoxConstraints(maxWidth: 260),
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width - 90)
+                .clamp(120, 260)
+                .toDouble(),
+          ),
           margin: const EdgeInsets.only(bottom: 10),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
@@ -1179,11 +1612,35 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.isGroup)
+                Text(
+                  message.senderName,
+                  style: const TextStyle(fontSize: 10, color: AppTheme.muted),
+                ),
+              if (message.attachmentId != null)
+                _ChatAttachment(message: message, repo: _chat!.repo),
+              if (message.replyTo?.isNotEmpty == true)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    message.replyTo!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10, color: AppTheme.muted),
+                  ),
+                ),
               Text(
                 message.text,
                 style: TextStyle(
                   fontSize: 13,
                   color: mine ? Colors.white : AppTheme.dark,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${message.createdAt.day}/${message.createdAt.month} ${message.createdAt.hour.toString().padLeft(2, '0')}:${message.createdAt.minute.toString().padLeft(2, '0')}',
+                  style: const TextStyle(fontSize: 9, color: AppTheme.muted),
                 ),
               ),
               if (_starredMessages.contains(message.id))
@@ -1203,14 +1660,18 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
     ),
   );
 
-  Widget _localBubble(_LocalMessage message) => Align(
+  Widget _localBubble(ChatMessage message) => Align(
     alignment: Alignment.centerRight,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _messageMenu(message),
         Container(
-          constraints: const BoxConstraints(maxWidth: 260),
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width - 90)
+                .clamp(120, 260)
+                .toDouble(),
+          ),
           margin: const EdgeInsets.only(bottom: 10),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
@@ -1265,6 +1726,39 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
                   color: Colors.white,
                 ),
               ),
+              if (message.attachmentId != null)
+                _ChatAttachment(message: message, repo: _chat!.repo),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${message.createdAt.hour.toString().padLeft(2, '0')}:${message.createdAt.minute.toString().padLeft(2, '0')}',
+                    style: const TextStyle(fontSize: 9, color: Colors.white),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    message.failed
+                        ? Icons.error_outline
+                        : message.pending
+                        ? Icons.schedule
+                        : (!widget.isGroup &&
+                              message.id <= (_chat?.peerRead ?? 0))
+                        ? Icons.done_all
+                        : Icons.check,
+                    size: 13,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
+              if (message.failed)
+                TextButton(
+                  onPressed: () => _chat!.retry(message),
+                  child: const Text(
+                    'Kirim ulang',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
               if (_starredMessages.contains(message.id))
                 const Padding(
                   padding: EdgeInsets.only(top: 4),
@@ -1281,50 +1775,60 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
     ),
   );
 
-  Widget _messageMenu(_LocalMessage message) => PopupMenuButton<_MessageAction>(
-    tooltip: 'Aksi pesan',
-    padding: EdgeInsets.zero,
-    icon: Icon(
-      Icons.more_vert_rounded,
-      size: 19,
-      color: const Color(0xFF9C7865),
-    ),
-    onSelected: (action) => _handleMessageAction(action, message),
-    itemBuilder: (_) => [
-      const PopupMenuItem(
-        value: _MessageAction.reply,
-        child: _ActionLabel(Icons.reply_rounded, 'Balas'),
-      ),
-      if (message.imageBytes == null && !message.isFile)
-        const PopupMenuItem(
-          value: _MessageAction.forward,
-          child: _ActionLabel(Icons.forward_rounded, 'Teruskan'),
-        ),
-      PopupMenuItem(
-        value: _MessageAction.star,
-        child: _ActionLabel(
-          _starredMessages.contains(message.id)
-              ? Icons.star_rounded
-              : Icons.star_border_rounded,
-          _starredMessages.contains(message.id)
-              ? 'Hapus bintang'
-              : 'Beri bintang',
-        ),
-      ),
-      PopupMenuItem(
-        value: _MessageAction.pin,
-        child: _ActionLabel(
-          Icons.push_pin_outlined,
-          _pinnedMessage?.id == message.id ? 'Lepas sematan' : 'Sematkan',
-        ),
-      ),
-      if (message.imageBytes == null && !message.isFile)
-        const PopupMenuItem(
-          value: _MessageAction.copy,
-          child: _ActionLabel(Icons.copy_rounded, 'Salin'),
-        ),
-    ],
-  );
+  Widget _messageMenu(ChatMessage message) => message.id <= 0
+      ? const SizedBox(width: 32)
+      : PopupMenuButton<_MessageAction>(
+          tooltip: 'Aksi pesan',
+          padding: EdgeInsets.zero,
+          icon: Icon(
+            Icons.more_vert_rounded,
+            size: 19,
+            color: const Color(0xFF9C7865),
+          ),
+          onSelected: (action) => _handleMessageAction(action, message),
+          itemBuilder: (_) => [
+            if (message.senderId == _chat?.userId &&
+                !message.isFile &&
+                DateTime.now().difference(message.createdAt) <
+                    const Duration(minutes: 2))
+              const PopupMenuItem(
+                value: _MessageAction.edit,
+                child: _ActionLabel(Icons.edit_outlined, 'Edit pesan'),
+              ),
+            const PopupMenuItem(
+              value: _MessageAction.reply,
+              child: _ActionLabel(Icons.reply_rounded, 'Balas'),
+            ),
+            if (message.imageBytes == null && !message.isFile)
+              const PopupMenuItem(
+                value: _MessageAction.forward,
+                child: _ActionLabel(Icons.forward_rounded, 'Teruskan'),
+              ),
+            PopupMenuItem(
+              value: _MessageAction.star,
+              child: _ActionLabel(
+                _starredMessages.contains(message.id)
+                    ? Icons.star_rounded
+                    : Icons.star_border_rounded,
+                _starredMessages.contains(message.id)
+                    ? 'Hapus bintang'
+                    : 'Beri bintang',
+              ),
+            ),
+            PopupMenuItem(
+              value: _MessageAction.pin,
+              child: _ActionLabel(
+                Icons.push_pin_outlined,
+                _pinnedMessage?.id == message.id ? 'Lepas sematan' : 'Sematkan',
+              ),
+            ),
+            if (message.imageBytes == null && !message.isFile)
+              const PopupMenuItem(
+                value: _MessageAction.copy,
+                child: _ActionLabel(Icons.copy_rounded, 'Salin'),
+              ),
+          ],
+        );
 
   bool _isEmojiOnly(String text) {
     final trimmed = text.trim();
@@ -1356,22 +1860,105 @@ class _ChatDetailPageState extends State<ChatDetailPage> {
   }
 }
 
-class _LocalMessage {
-  const _LocalMessage({
-    required this.id,
-    required this.text,
-    this.imageBytes,
-    this.isFile = false,
-    this.replyTo,
-  });
-  final int id;
-  final String text;
-  final Uint8List? imageBytes;
-  final bool isFile;
-  final String? replyTo;
+class _ChatAttachment extends StatefulWidget {
+  const _ChatAttachment({required this.message, required this.repo});
+  final ChatMessage message;
+  final ChatRepository repo;
+  @override
+  State<_ChatAttachment> createState() => _ChatAttachmentState();
 }
 
-enum _MessageAction { reply, forward, star, pin, copy }
+class _ChatAttachmentState extends State<_ChatAttachment> {
+  Future<Uint8List>? _image;
+  bool _busy = false;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.message.mime?.startsWith('image/') == true) {
+      _image = widget.repo.attachment(widget.message.attachmentId!);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_image != null) {
+      return FutureBuilder<Uint8List>(
+        future: _image,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const SizedBox(
+              width: 220,
+              height: 180,
+              child: Center(child: Text('Foto tidak dapat dimuat.')),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const SizedBox(
+              width: 220,
+              height: 180,
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          return InkWell(
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (ctx) => Dialog(
+                child: InteractiveViewer(
+                  child: Image.memory(
+                    snapshot.data!,
+                    errorBuilder: (_, _, _) => const Text('Foto tidak valid.'),
+                  ),
+                ),
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.memory(
+                snapshot.data!,
+                width: 220,
+                height: 180,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const Text('Foto tidak valid.'),
+              ),
+            ),
+          );
+        },
+      );
+    }
+    return TextButton.icon(
+      onPressed: _busy
+          ? null
+          : () async {
+              setState(() => _busy = true);
+              try {
+                final bytes = await widget.repo.attachment(
+                  widget.message.attachmentId!,
+                );
+                await FilePicker.saveFile(
+                  fileName: (widget.message.fileName ?? 'lampiran').replaceAll(
+                    RegExp(r'[/\\\x00-\x1f]'),
+                    '_',
+                  ),
+                  bytes: bytes,
+                  mimeType: widget.message.mime ?? 'application/octet-stream',
+                );
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Lampiran gagal diunduh.')),
+                  );
+                }
+              } finally {
+                if (mounted) setState(() => _busy = false);
+              }
+            },
+      icon: const Icon(Icons.download_rounded),
+      label: Text(widget.message.fileName ?? 'Unduh lampiran', maxLines: 2),
+    );
+  }
+}
+
+enum _MessageAction { reply, forward, star, pin, copy, edit }
 
 class _ActionLabel extends StatelessWidget {
   const _ActionLabel(this.icon, this.label);

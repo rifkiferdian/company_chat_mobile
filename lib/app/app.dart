@@ -17,17 +17,33 @@ class MkChatApp extends StatefulWidget {
 
 class _MkChatAppState extends State<MkChatApp> {
   late final SessionController _session;
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  SessionStatus? _lastStatus;
+  void _sessionChanged() {
+    if (_lastStatus == SessionStatus.signedIn &&
+        _session.status != SessionStatus.signedIn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+        }
+      });
+    }
+    _lastStatus = _session.status;
+  }
+
   @override
   void initState() {
     super.initState();
     _session =
         widget.session ??
         SessionController(ApiClient.configured(), platformSessionStore());
+    _session.addListener(_sessionChanged);
     _session.restore();
   }
 
   @override
   void dispose() {
+    _session.removeListener(_sessionChanged);
     if (widget.session == null) _session.dispose();
     super.dispose();
   }
@@ -36,6 +52,7 @@ class _MkChatAppState extends State<MkChatApp> {
   Widget build(BuildContext context) => SessionScope(
     controller: _session,
     child: MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'MK Chat',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,

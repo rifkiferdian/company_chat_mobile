@@ -87,6 +87,60 @@ class ApiClient {
 
   void close() => _client.close();
 
+  Future<Uint8List> personAvatar(String token, int id) async {
+    final request =
+        http.Request(
+            'GET',
+            Uri.parse(
+              '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/people/$id/avatar',
+            ),
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer $token';
+    return (await _sendFileRequest(request)).bodyBytes;
+  }
+
+  Future<dynamic> uploadChat(
+    String token,
+    int conversationId,
+    String clientId,
+    Uint8List bytes,
+    String name,
+  ) async {
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse(
+              '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/attachments',
+            ),
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer $token'
+          ..fields.addAll({
+            'conversation_id': '$conversationId',
+            'client_message_id': clientId,
+          })
+          ..files.add(
+            http.MultipartFile.fromBytes('file', bytes, filename: name),
+          );
+    final response = await _sendFileRequest(request);
+    return (jsonDecode(utf8.decode(response.bodyBytes))
+        as Map<String, dynamic>)['data'];
+  }
+
+  Future<Uint8List> attachment(String token, int id) async {
+    final request =
+        http.Request(
+            'GET',
+            Uri.parse(
+              '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/attachments/$id',
+            ),
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer $token';
+    return (await _sendFileRequest(request)).bodyBytes;
+  }
+
   Future<Uint8List> profileAvatar(String token) async {
     final request =
         http.Request(
@@ -136,10 +190,10 @@ class ApiClient {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ApiException(
           response.statusCode == 413
-              ? 'Foto maksimal 5 MB.'
+              ? 'Ukuran file melebihi batas unggah.'
               : response.statusCode == 415
-              ? 'Gunakan foto JPG, PNG, atau WEBP.'
-              : 'Foto profil tidak dapat diproses.',
+              ? 'Format file tidak didukung.'
+              : 'File tidak dapat diproses.',
           status: response.statusCode,
         );
       }

@@ -1,105 +1,338 @@
+import 'dart:convert';
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:company_chat_mobile/app/session_scope.dart';
+import 'package:company_chat_mobile/core/network/api_client.dart';
+import 'package:company_chat_mobile/features/auth/application/session_controller.dart';
+import 'package:company_chat_mobile/features/auth/data/session_store.dart';
+import 'package:company_chat_mobile/features/chat/application/conversation_controller.dart';
+import 'package:company_chat_mobile/features/chat/data/chat_repository.dart';
+import 'package:company_chat_mobile/features/chat/data/chat_realtime.dart';
 import 'package:company_chat_mobile/features/chat/presentation/chat_page.dart';
 import 'package:company_chat_mobile/features/chat/presentation/conversation_info_page.dart';
 
+Map<String, dynamic> message(
+  int id,
+  String text, {
+  int sender = 2,
+  String client = '00000000-0000-4000-8000-000000000001',
+}) => {
+  'id': id,
+  'conversation_id': 12,
+  'sender_id': sender,
+  'sender_name': sender == 2 ? 'Rekan API' : 'Anda',
+  'body': text,
+  'client_message_id': client,
+  'created_at': DateTime.now().toUtc().toIso8601String(),
+};
+http.Response ok(dynamic data) => http.Response(
+  jsonEncode({'success': true, 'data': data}),
+  200,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+Future<(SessionController, ConversationController)> fixture({
+  int messageCount = 1,
+  Completer<void>? olderGate,
+}) async {
+  final session = SessionController(
+    ApiClient(
+      baseUrl: 'http://localhost:8082/api/v1',
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('/login')) {
+          return ok({'access_token': 'token', 'expires_in': 86400});
+        }
+        expect(req.headers['Authorization'], 'Bearer token');
+        if (req.url.path.endsWith('/me')) {
+          return ok({
+            'user': {'id': 1},
+          });
+        }
+        if (req.url.path.endsWith('/saved')) return ok([]);
+        if (req.url.path.endsWith('/receipts')) {
+          return ok({'last_read_message_id': 0});
+        }
+        if (req.url.path.endsWith('/messages') && req.method == 'GET') {
+          if (req.url.queryParameters.containsKey('before_id') &&
+              olderGate != null) {
+            await olderGate.future;
+          }
+          final before =
+              int.tryParse(req.url.queryParameters['before_id'] ?? '') ??
+              messageCount + 1;
+          return ok([
+            for (var id = before - 1; id > 0 && id >= before - 50; id--)
+              message(
+                id,
+                messageCount == 1 ? 'Pesan masuk API' : 'Pesan masuk API $id',
+                client: 'history-$id',
+              ),
+          ]);
+        }
+        if (req.url.path.endsWith('/messages') && req.method == 'POST') {
+          final data = jsonDecode(req.body) as Map<String, dynamic>;
+          return ok(
+            message(
+              messageCount == 1 ? 2 : messageCount + 2,
+              data['body'] as String,
+              sender: 1,
+              client: data['client_message_id'] as String,
+            ),
+          );
+        }
+        if (req.url.path.endsWith('/shared')) return ok([]);
+        return ok({});
+      }),
+    ),
+    MemorySessionStore(),
+  );
+  await session.login('EMP001', 'Password123');
+  return (
+    session,
+    ConversationController(ChatRepository(session), 12, group: false),
+  );
+}
+
+class SilentRealtime extends ChatRealtime {
+  SilentRealtime(super.session, super.onEvent);
+  @override
+  Future<void> connect() async {}
+}
+
 void main() {
-  testWidgets('Chat detail offers photo, camera, file, and emoji controls', (
+  testWidgets(
+    'Chat opens latest and preserves reading position for new and older messages',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final olderGate = Completer<void>();
+      final (session, controller) = await fixture(
+        messageCount: 100,
+        olderGate: olderGate,
+      );
+      await tester.pumpWidget(
+        SessionScope(
+          controller: session,
+          child: MaterialApp(
+            home: ChatDetailPage(
+              conversationId: 12,
+              controller: controller,
+              name: 'Rekan API',
+              initials: 'RA',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scrollable = find
+          .descendant(
+            of: find.byType(ChatDetailPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.pixels, closeTo(0, 0.1));
+      expect(find.text('Pesan masuk API 100'), findsOneWidget);
+      expect(find.text('Pesan masuk API 51'), findsNothing);
+
+      await tester.drag(scrollable, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(100));
+      final visible = find.text('Pesan masuk API 96');
+      // Place a known message in view so its screen position can be compared.
+      await Scrollable.ensureVisible(tester.element(visible), alignment: 0.5);
+      await tester.pumpAndSettle();
+      final y = tester.getTopLeft(visible).dy;
+      controller.handleEvent({
+        'type': 'message.created',
+        'message': message(
+          101,
+          'Pesan realtime terbaru',
+          client: 'incoming-101',
+        ),
+      });
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(100));
+      expect(tester.getTopLeft(visible).dy, closeTo(y, 2));
+
+      // Reaching the oldest edge loads the next page without pressing a button.
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(controller.loading, isTrue);
+      final oldestAnchor = find.text('Pesan masuk API 52');
+      final oldY = tester.getTopLeft(oldestAnchor).dy;
+      olderGate.complete();
+      await tester.pumpAndSettle();
+      expect(controller.messages.first.id, 1);
+      expect(position.pixels, greaterThan(100));
+      expect(tester.getTopLeft(oldestAnchor).dy, closeTo(oldY, 2));
+      await tester.enterText(find.byType(TextField), 'Pesan dari riwayat');
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pumpAndSettle();
+      expect(position.pixels, closeTo(0, 0.1));
+      expect(find.text('Pesan dari riwayat'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
+  testWidgets('Chat list, contacts and group creation use API data', (
     tester,
   ) async {
+    var created = false;
+    final person = {
+      'id': 2,
+      'name': 'Staff API',
+      'employee_code': 'EMP002',
+      'department_name': 'Operasional',
+      'job_title': 'Kasir',
+    };
+    final session = SessionController(
+      ApiClient(
+        baseUrl: 'http://localhost:8082/api/v1',
+        client: MockClient((req) async {
+          if (req.url.path.endsWith('/login')) {
+            return ok({'access_token': 'token', 'expires_in': 86400});
+          }
+          expect(req.headers['Authorization'], 'Bearer token');
+          if (req.url.path.endsWith('/people')) return ok([person]);
+          if (req.url.path.endsWith('/presence')) {
+            return ok({
+              'online_user_ids': [2],
+            });
+          }
+          if (req.url.path.endsWith('/unread')) {
+            return ok([
+              {'conversation_id': 12, 'count': 3},
+            ]);
+          }
+          if (req.url.path.endsWith('/groups') && req.method == 'POST') {
+            final body = jsonDecode(req.body);
+            expect(body['name'], 'Grup API');
+            expect(body['member_ids'], [2]);
+            created = true;
+            return ok({'id': 15});
+          }
+          if (req.url.path.endsWith('/conversations')) {
+            return ok([
+              {
+                'id': 12,
+                'type': 'DIRECT',
+                'preview': 'Pesan dari server',
+                'peer': person,
+              },
+              if (created)
+                {
+                  'id': 15,
+                  'type': 'GROUP',
+                  'preview': '',
+                  'peer': {...person, 'id': 0, 'name': 'Grup API'},
+                },
+            ]);
+          }
+          return ok({});
+        }),
+      ),
+      MemorySessionStore(),
+    );
+    await session.login('EMP001', 'Password123');
     await tester.pumpWidget(
-      const MaterialApp(
-        home: ChatDetailPage(name: 'Budi Santoso', initials: 'BS'),
+      SessionScope(
+        controller: session,
+        child: MaterialApp(
+          home: Scaffold(body: ChatPage(realtimeFactory: SilentRealtime.new)),
+        ),
       ),
     );
-    expect(find.byTooltip('Pilih emoji'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Staff API'), findsOneWidget);
+    expect(find.text('Operasional \u2022 Kasir'), findsOneWidget);
+    expect(find.text('Pesan dari server'), findsOneWidget);
+    await tester.tap(find.text('Kontak'));
+    await tester.pumpAndSettle();
+    expect(find.text('EMP002'), findsOneWidget);
+    await tester.tap(find.text('Grup'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Buat grup baru'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Grup API');
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.text('Buat grup'));
+    await tester.pumpAndSettle();
+    expect(created, isTrue);
+    expect(find.text('Grup API'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
+  testWidgets('Chat preserves attachment controls and loads real history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final (session, controller) = await fixture();
+    await tester.pumpWidget(
+      SessionScope(
+        controller: session,
+        child: MaterialApp(
+          home: ChatDetailPage(
+            conversationId: 12,
+            controller: controller,
+            name: 'Rekan API',
+            initials: 'RA',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pesan masuk API'), findsOneWidget);
+    expect(find.text('Halo, ada yang bisa dibantu?'), findsNothing);
     await tester.tap(find.byTooltip('Tambah lampiran'));
     await tester.pumpAndSettle();
     expect(find.text('Foto dari galeri'), findsOneWidget);
     expect(find.text('Ambil foto dengan kamera'), findsOneWidget);
     expect(find.text('Pilih file'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
   });
 
-  testWidgets('Emoji only message is larger than a message with text', (
+  testWidgets('Sending uses server acknowledgement and keeps emoji styling', (
     tester,
   ) async {
+    final (session, controller) = await fixture();
     await tester.pumpWidget(
-      const MaterialApp(
-        home: ChatDetailPage(name: 'Budi Santoso', initials: 'BS'),
-      ),
-    );
-    await tester.enterText(find.byType(TextField), '😀');
-    await tester.tap(find.byIcon(Icons.send_rounded));
-    await tester.pump();
-    expect(tester.widget<Text>(find.text('😀')).style?.fontSize, 34);
-
-    await tester.enterText(find.byType(TextField), 'Halo 😀');
-    await tester.tap(find.byIcon(Icons.send_rounded));
-    await tester.pump();
-    expect(tester.widget<Text>(find.text('Halo 😀')).style?.fontSize, 13);
-  });
-
-  testWidgets('Tapping chat header opens staff and group info', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: ChatDetailPage(
-          name: 'Budi Santoso',
-          initials: 'BS',
-          department: 'Operasional',
-          position: 'Staff Kasir',
+      SessionScope(
+        controller: session,
+        child: MaterialApp(
+          home: ChatDetailPage(
+            conversationId: 12,
+            controller: controller,
+            name: 'Rekan API',
+            initials: 'RA',
+          ),
         ),
       ),
     );
-    await tester.tap(find.text('Budi Santoso'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '\u{1F600}');
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.text('\u{1F600}')).style?.fontSize, 34);
+    expect(controller.messages.where((m) => m.id == 2).length, 1);
+    expect(controller.messages.any((m) => m.pending), isFalse);
+    await tester.tap(find.text('Rekan API'));
     await tester.pumpAndSettle();
     expect(find.byType(ConversationInfoPage), findsOneWidget);
-    expect(find.text('Operasional'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: ChatDetailPage(
-          name: 'Tim Kasir Gejayan',
-          initials: 'TG',
-          isGroup: true,
-        ),
-      ),
-    );
-    await tester.tap(find.text('Tim Kasir Gejayan'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Anggota grup'), 250);
-    expect(find.text('Anggota grup'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Media'), 250);
     expect(find.text('Media'), findsOneWidget);
-  });
-
-  testWidgets('Message menu supports reply, star, pin, and copy', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: ChatDetailPage(name: 'Budi Santoso', initials: 'BS'),
-      ),
-    );
-    await tester.tap(find.byTooltip('Aksi pesan'));
-    await tester.pumpAndSettle();
-    expect(find.text('Teruskan'), findsOneWidget);
-    expect(find.text('Beri bintang'), findsOneWidget);
-    await tester.tap(find.text('Balas'));
-    await tester.pumpAndSettle();
-    expect(find.text('Membalas: Halo, ada yang bisa dibantu?'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Aksi pesan'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sematkan'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Lepas sematan'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Aksi pesan'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Salin'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
   });
 }

@@ -1,6 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/session_scope.dart';
+import '../data/chat_repository.dart';
+
+import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
+
+import '../../../core/widgets/staff_avatar.dart';
 
 class ConversationInfoPage extends StatefulWidget {
   const ConversationInfoPage({
@@ -8,12 +15,16 @@ class ConversationInfoPage extends StatefulWidget {
     required this.name,
     required this.initials,
     required this.isGroup,
+    required this.conversationId,
+    this.avatarUserId,
     this.department,
     this.position,
     this.online = false,
   });
 
   final String name;
+  final int conversationId;
+  final int? avatarUserId;
   final String initials;
   final bool isGroup;
   final String? department;
@@ -26,6 +37,98 @@ class ConversationInfoPage extends StatefulWidget {
 
 class _ConversationInfoPageState extends State<ConversationInfoPage> {
   int _sharedTab = 0;
+  bool _started = false, _loading = false;
+  String? _error;
+  Map<String, dynamic>? _group;
+  List<Map<String, dynamic>> _shared = [];
+  int _generation = 0;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    final repo = ChatRepository(SessionScope.of(context));
+    setState(() {
+      _loading = true;
+      _error = null;
+      _shared = [];
+    });
+    try {
+      final shared = await repo.shared(
+        widget.conversationId,
+        ['media', 'links', 'docs'][_sharedTab],
+      );
+      final group = widget.isGroup
+          ? await repo.group(widget.conversationId)
+          : null;
+      if (mounted && generation == _generation) {
+        setState(() {
+          _shared = shared;
+          _group = group;
+        });
+      }
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(() => _error = 'Informasi percakapan belum dapat dimuat.');
+      }
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _openShared(Map<String, dynamic> item) async {
+    final repo = ChatRepository(SessionScope.of(context));
+    try {
+      if (_sharedTab == 1) {
+        await Clipboard.setData(ClipboardData(text: item['url'] as String));
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Tautan disalin.')));
+        }
+        return;
+      }
+      final path = Uri.parse(item['url'] as String).path;
+      if (!RegExp(r'^/api/v1/chat/attachments/\d+$').hasMatch(path)) return;
+      final bytes = await repo.attachment(int.parse(path.split('/').last));
+      if (!mounted) return;
+      if (_sharedTab == 0) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => Dialog(
+            child: InteractiveViewer(
+              child: Image.memory(
+                bytes,
+                errorBuilder: (_, _, _) => const Text('Foto tidak valid.'),
+              ),
+            ),
+          ),
+        );
+      } else {
+        await FilePicker.saveFile(
+          fileName: (item['name'] as String).replaceAll(
+            RegExp(r'[/\\\x00-\x1f]'),
+            '_',
+          ),
+          bytes: bytes,
+          mimeType: item['mime_type'] as String? ?? 'application/octet-stream',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Item tidak dapat dibuka.')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,8 +141,17 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
         children: [
+          if (_loading) const LinearProgressIndicator(),
+          if (_error != null)
+            Column(
+              children: [
+                Text(_error!),
+                TextButton(onPressed: _load, child: const Text('Coba lagi')),
+              ],
+            ),
           Center(
-            child: CircleAvatar(
+            child: StaffAvatar(
+              userId: widget.avatarUserId,
               radius: 48,
               backgroundColor: const Color(0xFFFFE8D9),
               child: widget.isGroup
@@ -85,18 +197,18 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
           _section(
             title: widget.isGroup ? 'Tentang grup' : 'Informasi staff',
             child: widget.isGroup
-                ? const Column(
+                ? Column(
                     children: [
                       _InfoLine(
                         icon: Icons.info_outline_rounded,
                         title: 'Deskripsi',
-                        value: 'Koordinasi dan informasi pekerjaan tim.',
+                        value: _group?['description'] as String? ?? '-',
                       ),
                       Divider(height: 1),
                       _InfoLine(
                         icon: Icons.calendar_today_outlined,
-                        title: 'Dibuat',
-                        value: '12 Desember 2026',
+                        title: 'Anggota',
+                        value: '${(_group?['members'] as List?)?.length ?? 0}',
                       ),
                     ],
                   )
@@ -136,7 +248,10 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                 final selected = _sharedTab == index;
                 return Expanded(
                   child: InkWell(
-                    onTap: () => setState(() => _sharedTab = index),
+                    onTap: () {
+                      setState(() => _sharedTab = index);
+                      _load();
+                    },
                     borderRadius: BorderRadius.circular(13),
                     child: Container(
                       height: 42,
@@ -171,25 +286,44 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
               border: Border.all(color: const Color(0xFFF0E2D9)),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  const [
-                    Icons.photo_library_outlined,
-                    Icons.link_rounded,
-                    Icons.description_outlined,
-                  ][_sharedTab],
-                  color: const Color(0xFFC4A491),
-                  size: 27,
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  'Belum ada ${const ['media', 'tautan', 'dokumen'][_sharedTab]} dibagikan',
-                  style: const TextStyle(fontSize: 11, color: AppTheme.muted),
-                ),
-              ],
-            ),
+            child: _shared.isNotEmpty
+                ? ListView(
+                    children: _shared
+                        .map(
+                          (item) => ListTile(
+                            dense: true,
+                            title: Text(
+                              item['name'] as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => _openShared(item),
+                          ),
+                        )
+                        .toList(),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        const [
+                          Icons.photo_library_outlined,
+                          Icons.link_rounded,
+                          Icons.description_outlined,
+                        ][_sharedTab],
+                        color: const Color(0xFFC4A491),
+                        size: 27,
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        'Belum ada ${const ['media', 'tautan', 'dokumen'][_sharedTab]} dibagikan',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.muted,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
           if (widget.isGroup) ...[
             const SizedBox(height: 24),
@@ -204,25 +338,14 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             const SizedBox(height: 10),
             _section(
               title: '',
-              child: const Column(
+              child: Column(
                 children: [
-                  _MemberRow(
-                    initials: 'RK',
-                    name: 'Rina Kartika',
-                    role: 'Anda',
-                  ),
-                  Divider(height: 1),
-                  _MemberRow(
-                    initials: 'DN',
-                    name: 'Dewi Nuraini',
-                    role: 'Admin grup',
-                  ),
-                  Divider(height: 1),
-                  _MemberRow(
-                    initials: 'BS',
-                    name: 'Budi Santoso',
-                    role: 'Anggota',
-                  ),
+                  for (final member in (_group?['members'] as List? ?? []))
+                    _MemberRow(
+                      initials: initialsOf(member['name'] as String),
+                      name: member['name'] as String,
+                      role: member['role'] as String,
+                    ),
                 ],
               ),
             ),
