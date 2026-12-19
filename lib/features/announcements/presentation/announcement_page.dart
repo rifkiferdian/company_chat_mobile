@@ -1,6 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:async';
+
 import '../../../app/theme.dart';
+import '../../../app/session_scope.dart';
+import '../../../core/network/api_client.dart';
+import '../data/announcement_repository.dart';
 
 class AnnouncementPage extends StatefulWidget {
   const AnnouncementPage({super.key});
@@ -12,18 +17,85 @@ class AnnouncementPage extends StatefulWidget {
 class _AnnouncementPageState extends State<AnnouncementPage> {
   int _filter = 0;
   String _query = '';
+  List<Announcement> _items = [];
+  bool _started = false, _loading = false, _hasMore = false;
+  int _cursor = 0, _generation = 0;
+  String? _error;
+  Timer? _debounce;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _generation++;
+    super.dispose();
+  }
+
+  Future<void> _load({bool append = false}) async {
+    if (append && (_loading || !_hasMore)) return;
+    final generation = ++_generation;
+    final repo = AnnouncementRepository(SessionScope.of(context));
+    setState(() {
+      _loading = true;
+      _error = null;
+      if (!append) {
+        _items = [];
+        _hasMore = false;
+        _cursor = 0;
+      }
+    });
+    try {
+      final page = await repo.list(
+        query: _query,
+        filter: _filter,
+        before: append ? _cursor : null,
+      );
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _items = append ? [..._items, ...page.items] : page.items;
+        _hasMore = page.hasMore;
+        _cursor = page.cursor;
+      });
+    } on ApiException catch (e) {
+      if (mounted && generation == _generation) {
+        setState(
+          () => _error = e.status == 403
+              ? 'Anda belum memiliki izin membaca pengumuman.'
+              : e.message,
+        );
+      }
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(
+          () => _error = 'Pengumuman belum dapat dimuat. Silakan coba lagi.',
+        );
+      }
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  void _search(String value) {
+    _query = value;
+    _debounce?.cancel();
+    // Invalidate in-flight responses immediately, before the debounce fires.
+    _generation++;
+    _debounce = Timer(const Duration(milliseconds: 350), () => _load());
+  }
 
   @override
   Widget build(BuildContext context) {
-    final items = sampleAnnouncements.where((item) {
-      final matchesFilter =
-          _filter == 0 ||
-          (_filter == 1 ? item.outlet == null : item.outlet != null);
-      final search = _query.toLowerCase();
-      return matchesFilter &&
-          (item.title.toLowerCase().contains(search) ||
-              item.summary.toLowerCase().contains(search));
-    }).toList();
+    final items = _items;
 
     return Column(
       children: [
@@ -69,7 +141,7 @@ class _AnnouncementPageState extends State<AnnouncementPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
           child: TextField(
-            onChanged: (value) => setState(() => _query = value),
+            onChanged: _search,
             decoration: InputDecoration(
               hintText: 'Cari pengumuman',
               hintStyle: const TextStyle(
@@ -127,7 +199,11 @@ class _AnnouncementPageState extends State<AnnouncementPage> {
                   ],
                 ),
                 selected: selected,
-                onSelected: (_) => setState(() => _filter = index),
+                onSelected: (_) {
+                  _debounce?.cancel();
+                  setState(() => _filter = index);
+                  _load();
+                },
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   fontSize: 12,
@@ -145,74 +221,57 @@ class _AnnouncementPageState extends State<AnnouncementPage> {
           ),
         ),
         const SizedBox(height: 18),
-        Expanded(
-          child: items.isEmpty
-              ? const Center(
-                  child: Text(
-                    'Tidak ada pengumuman ditemukan',
-                    style: TextStyle(color: AppTheme.muted),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 11),
-                  itemBuilder: (context, index) =>
-                      _AnnouncementCard(item: items[index]),
+        if (_loading) const LinearProgressIndicator(),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+                TextButton(
+                  onPressed: () => _load(append: items.isNotEmpty),
+                  child: const Text('Coba lagi'),
                 ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _load(),
+            child: items.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      if (!_loading && _error == null)
+                        const Center(
+                          child: Text(
+                            'Tidak ada pengumuman ditemukan',
+                            style: TextStyle(color: AppTheme.muted),
+                          ),
+                        ),
+                    ],
+                  )
+                : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                    itemCount: items.length + (_hasMore ? 1 : 0),
+                    separatorBuilder: (_, _) => const SizedBox(height: 11),
+                    itemBuilder: (context, index) => index == items.length
+                        ? TextButton(
+                            onPressed: _loading
+                                ? null
+                                : () => _load(append: true),
+                            child: const Text('Muat lebih banyak'),
+                          )
+                        : _AnnouncementCard(item: items[index]),
+                  ),
+          ),
         ),
       ],
     );
   }
 }
-
-class Announcement {
-  const Announcement({
-    required this.title,
-    required this.summary,
-    required this.body,
-    required this.date,
-    this.outlet,
-    this.newItem = false,
-  });
-  final String title;
-  final String summary;
-  final String body;
-  final String date;
-  final String? outlet;
-  final bool newItem;
-}
-
-const sampleAnnouncements = [
-  Announcement(
-    title: 'Jadwal operasional akhir tahun',
-    summary: 'Informasi penyesuaian jam kerja dan layanan selama periode akhir tahun.',
-    body: 'Jam operasional akan disesuaikan selama periode akhir tahun. Silakan koordinasikan jadwal kerja dengan penanggung jawab outlet masing-masing.',
-    date: '18 Des 2026',
-    newItem: true,
-  ),
-  Announcement(
-    title: 'Pembaruan prosedur kasir',
-    summary: 'Mohon membaca panduan terbaru untuk proses tutup kasir harian.',
-    body: 'Mulai pekan ini, seluruh tim kasir diminta mengikuti prosedur tutup kasir terbaru. Pastikan laporan harian sudah diperiksa sebelum pergantian shift.',
-    date: '17 Des 2026',
-    outlet: 'Gejayan',
-    newItem: true,
-  ),
-  Announcement(
-    title: 'Pengingat stok opname',
-    summary: 'Stok opname mingguan dilaksanakan sesuai jadwal outlet.',
-    body: 'Siapkan catatan stok dan laporkan selisih kepada supervisor outlet setelah proses stok opname selesai.',
-    date: '15 Des 2026',
-    outlet: 'Sudirman',
-  ),
-  Announcement(
-    title: 'Selamat datang di MK Chat',
-    summary: 'Satu tempat untuk informasi dan komunikasi seluruh tim.',
-    body: 'Gunakan MK Chat untuk membaca pengumuman resmi dan berkomunikasi dengan rekan kerja.',
-    date: '12 Des 2026',
-  ),
-];
 
 class _AnnouncementCard extends StatelessWidget {
   const _AnnouncementCard({required this.item});
@@ -344,12 +403,58 @@ class _AnnouncementCard extends StatelessWidget {
   }
 }
 
-class AnnouncementDetailPage extends StatelessWidget {
+class AnnouncementDetailPage extends StatefulWidget {
   const AnnouncementDetailPage({super.key, required this.item});
   final Announcement item;
 
   @override
+  State<AnnouncementDetailPage> createState() => _AnnouncementDetailPageState();
+}
+
+class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
+  Announcement? _item;
+  bool _started = false, _loading = false;
+  String? _error;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    if (_loading) return;
+    final repo = AnnouncementRepository(SessionScope.of(context));
+    setState(() {
+      _loading = true;
+      _error = null;
+      _item = null;
+    });
+    try {
+      final item = await repo.detail(widget.item.id);
+      if (mounted) setState(() => _item = item);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(
+          () => _error = e.status == 404
+              ? 'Pengumuman tidak ditemukan atau tidak dapat diakses.'
+              : e.message,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Detail pengumuman belum dapat dimuat.');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = _item ?? widget.item;
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -389,14 +494,23 @@ class AnnouncementDetailPage extends StatelessWidget {
             style: const TextStyle(fontSize: 12, color: AppTheme.muted),
           ),
           const Divider(height: 38),
-          Text(
-            item.body,
-            style: const TextStyle(
-              fontSize: 15,
-              height: 1.65,
-              color: AppTheme.dark,
+          if (_loading) const Center(child: CircularProgressIndicator()),
+          if (_error != null)
+            Column(
+              children: [
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+                TextButton(onPressed: _load, child: const Text('Coba lagi')),
+              ],
             ),
-          ),
+          if (_item != null)
+            Text(
+              item.body,
+              style: const TextStyle(
+                fontSize: 15,
+                height: 1.65,
+                color: AppTheme.dark,
+              ),
+            ),
         ],
       ),
     );
