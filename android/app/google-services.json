@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "725318197879",
+    "project_id": "chat-mannakampus",
+    "storage_bucket": "chat-mannakampus.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:725318197879:android:5b2d24b2265d552aa45c72",
+        "android_client_info": {
+          "package_name": "com.example.company_chat_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCuYE7I7aPWxugXkwDQoev0s5PFzUpf3L4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

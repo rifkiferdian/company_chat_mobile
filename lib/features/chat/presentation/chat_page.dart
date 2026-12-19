@@ -132,6 +132,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
+          settings: RouteSettings(name: 'chat/$id'),
           builder: (_) => ChatDetailPage(
             conversationId: id,
             name: item.name,
