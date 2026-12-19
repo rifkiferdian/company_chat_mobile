@@ -68,7 +68,7 @@ Future<(SessionController, ConversationController)> fixture({
             for (var id = before - 1; id > 0 && id >= before - 50; id--)
               message(
                 id,
-                messageCount == 1 ? 'Pesan masuk API' : 'Pesan masuk API $id',
+                messageCount == 1 ? 'Pesan API' : 'Pesan masuk API $id',
                 client: 'history-$id',
               ),
           ]);
@@ -144,7 +144,7 @@ void main() {
       await tester.drag(scrollable, const Offset(0, 400));
       await tester.pumpAndSettle();
       expect(position.pixels, greaterThan(100));
-      final visible = find.text('Pesan masuk API 96');
+      final visible = find.text('Pesan masuk API 90');
       // Place a known message in view so its screen position can be compared.
       await Scrollable.ensureVisible(tester.element(visible), alignment: 0.5);
       await tester.pumpAndSettle();
@@ -293,7 +293,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pesan masuk API'), findsOneWidget);
+    expect(find.text('Pesan API'), findsOneWidget);
     expect(find.text('Halo, ada yang bisa dibantu?'), findsNothing);
     await tester.tap(find.byTooltip('Tambah lampiran'));
     await tester.pumpAndSettle();
@@ -328,6 +328,23 @@ void main() {
     expect(tester.widget<Text>(find.text('\u{1F600}')).style?.fontSize, 34);
     expect(controller.messages.where((m) => m.id == 2).length, 1);
     expect(controller.messages.any((m) => m.pending), isFalse);
+    final status = find.byKey(const ValueKey('message-status-2'));
+    expect(tester.widget<Icon>(status).icon, Icons.check);
+    expect(find.byKey(const ValueKey('message-status-1')), findsNothing);
+    final incoming = tester.getRect(find.text('Pesan API'));
+    final incomingTime = tester.getRect(
+      find.byKey(const ValueKey('message-time-1')),
+    );
+    expect(incomingTime.left, greaterThan(incoming.right));
+    expect(incomingTime.bottom, lessThanOrEqualTo(incoming.bottom + 1));
+    controller.handleEvent({
+      'type': 'conversation.read',
+      'message': {'id': 2, 'conversation_id': 12, 'sender_id': 2},
+    });
+    await tester.pumpAndSettle();
+    expect(tester.widget<Icon>(status).icon, Icons.done_all);
+    expect(tester.widget<Icon>(status).color, const Color(0xFF0755C9));
+    expect(find.byTooltip('Sudah dibaca'), findsOneWidget);
     await tester.tap(find.text('Rekan API'));
     await tester.pumpAndSettle();
     expect(find.byType(ConversationInfoPage), findsOneWidget);

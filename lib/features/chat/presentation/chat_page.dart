@@ -13,6 +13,7 @@ import '../data/chat_repository.dart';
 import '../data/chat_realtime.dart';
 import '../application/conversation_controller.dart';
 import 'conversation_info_page.dart';
+import 'widgets/compact_message_text.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({
@@ -1629,29 +1630,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
                     style: const TextStyle(fontSize: 10, color: AppTheme.muted),
                   ),
                 ),
-              Text(
-                message.text,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: mine ? Colors.white : AppTheme.dark,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '${message.createdAt.day}/${message.createdAt.month} ${message.createdAt.hour.toString().padLeft(2, '0')}:${message.createdAt.minute.toString().padLeft(2, '0')}',
-                  style: const TextStyle(fontSize: 9, color: AppTheme.muted),
-                ),
-              ),
-              if (_starredMessages.contains(message.id))
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: Icon(
-                    Icons.star_rounded,
-                    size: 15,
-                    color: AppTheme.orange,
-                  ),
-                ),
+              _compactBody(message, mine),
             ],
           ),
         ),
@@ -1714,43 +1693,9 @@ class _ChatDetailPageState extends State<ChatDetailPage>
                     color: Colors.white,
                   ),
                 ),
-              Text(
-                message.text,
-                style: TextStyle(
-                  fontSize:
-                      message.imageBytes == null &&
-                          !message.isFile &&
-                          _isEmojiOnly(message.text)
-                      ? 34
-                      : 13,
-                  color: Colors.white,
-                ),
-              ),
               if (message.attachmentId != null)
                 _ChatAttachment(message: message, repo: _chat!.repo),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${message.createdAt.hour.toString().padLeft(2, '0')}:${message.createdAt.minute.toString().padLeft(2, '0')}',
-                    style: const TextStyle(fontSize: 9, color: Colors.white),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    message.failed
-                        ? Icons.error_outline
-                        : message.pending
-                        ? Icons.schedule
-                        : (!widget.isGroup &&
-                              message.id <= (_chat?.peerRead ?? 0))
-                        ? Icons.done_all
-                        : Icons.check,
-                    size: 13,
-                    color: Colors.white,
-                  ),
-                ],
-              ),
+              _compactBody(message, true),
               if (message.failed)
                 TextButton(
                   onPressed: () => _chat!.retry(message),
@@ -1759,20 +1704,101 @@ class _ChatDetailPageState extends State<ChatDetailPage>
                     style: TextStyle(color: Colors.white),
                   ),
                 ),
-              if (_starredMessages.contains(message.id))
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: Icon(
-                    Icons.star_rounded,
-                    size: 15,
-                    color: Colors.white,
-                  ),
-                ),
             ],
           ),
         ),
       ],
     ),
+  );
+
+  Widget _compactBody(ChatMessage message, bool mine) => Builder(
+    builder: (context) {
+      final time =
+          '${message.createdAt.hour.toString().padLeft(2, '0')}:${message.createdAt.minute.toString().padLeft(2, '0')}';
+      final timeStyle = DefaultTextStyle.of(context).style.merge(
+        TextStyle(
+          fontSize: 9,
+          color: mine ? const Color(0xFFFFEEE3) : AppTheme.muted,
+        ),
+      );
+      final painter = TextPainter(
+        text: TextSpan(text: time, style: timeStyle),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final starred = _starredMessages.contains(message.id);
+      final width =
+          painter.width.ceilToDouble() +
+          2 +
+          (mine ? 17 : 0) +
+          (starred ? 14 : 0);
+      final height = painter.height < 13 ? 13.0 : painter.height;
+      painter.dispose();
+      final read =
+          mine &&
+          !widget.isGroup &&
+          message.id > 0 &&
+          !message.pending &&
+          !message.failed &&
+          message.id <= (_chat?.peerRead ?? 0);
+      final label = message.failed
+          ? 'Gagal dikirim'
+          : message.pending
+          ? 'Sedang mengirim'
+          : read
+          ? 'Sudah dibaca'
+          : 'Tersimpan di server';
+      return CompactMessageText(
+        key: ValueKey('message-body-${message.id}'),
+        text: message.text,
+        style: TextStyle(
+          fontSize: !message.isFile && _isEmojiOnly(message.text) ? 34 : 13,
+          color: mine ? Colors.white : AppTheme.dark,
+        ),
+        trailingWidth: width,
+        trailingHeight: height,
+        trailing: Row(
+          key: ValueKey('message-meta-${message.id}'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (starred) ...[
+              Icon(
+                Icons.star_rounded,
+                size: 11,
+                color: mine ? Colors.white : AppTheme.orange,
+              ),
+              const SizedBox(width: 3),
+            ],
+            Text(
+              time,
+              key: ValueKey('message-time-${message.id}'),
+              style: timeStyle,
+              textDirection: TextDirection.ltr,
+            ),
+            if (mine) ...[
+              const SizedBox(width: 4),
+              Tooltip(
+                message: label,
+                child: Icon(
+                  message.failed
+                      ? Icons.error_outline
+                      : message.pending
+                      ? Icons.schedule
+                      : read
+                      ? Icons.done_all
+                      : Icons.check,
+                  key: ValueKey('message-status-${message.id}'),
+                  size: 13,
+                  color: read
+                      ? const Color(0xFF0755C9)
+                      : const Color(0xFFFFEEE3),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    },
   );
 
   Widget _messageMenu(ChatMessage message) => message.id <= 0
