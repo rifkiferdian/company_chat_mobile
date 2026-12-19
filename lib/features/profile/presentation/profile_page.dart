@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
-import '../../auth/presentation/login_page.dart';
+import '../../../app/session_scope.dart';
+import '../../../core/network/api_client.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
@@ -182,10 +183,15 @@ class ProfilePage extends StatelessWidget {
       ),
     );
     if (confirmed == true && context.mounted) {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const LoginPage()),
-        (_) => false,
-      );
+      try {
+        await SessionScope.of(context).logout();
+      } on ApiException catch (e) {
+        if (context.mounted) _showInfo(context, e.message);
+      } catch (_) {
+        if (context.mounted) {
+          _showInfo(context, 'Logout gagal. Silakan coba lagi.');
+        }
+      }
     }
   }
 }

@@ -37,6 +37,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   image_picker: 1.2.4
   file_picker: 13.6.3
+  http: ^1.7.0
+  flutter_secure_storage: ^11.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

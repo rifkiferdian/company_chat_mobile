@@ -1,0 +1,31 @@
+# Login dan dashboard
+
+Jalankan backend `mk_chat` dengan `air`, lalu Chrome pada origin yang diizinkan backend:
+
+```sh
+flutter run -d chrome --web-port=5173 --dart-define=API_BASE_URL=http://localhost:8082/api/v1
+```
+
+Backend: `CORS_ALLOWED_ORIGINS=http://localhost:5173`. Chrome menyimpan token hanya dalam memori, sehingga refresh tab memerlukan login lagi. Android/iOS memakai secure storage perangkat untuk memulihkan sesi. Penyimpanan aman native memakai flutter_secure_storage; implementasi web paket ini memakai localStorage, sehingga sengaja tidak dipakai untuk token browser.
+
+`web_dev_config.yaml` menetapkan host localhost dan port 5173, termasuk saat menjalankan `flutter run -d chrome` tanpa opsi port. Setelah mengubah konfigurasi ini, hentikan proses Flutter lama dan jalankan ulang. Membuka aplikasi dari port acak lain akan ditolak CORS backend.
+
+Android Emulator:
+
+```sh
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8082/api/v1
+```
+
+HP fisik memakai IP PC pada jaringan yang sama. HTTP Android hanya diizinkan pada build debug. Release wajib memakai API_BASE_URL HTTPS, misalnya:
+
+```sh
+flutter build apk --dart-define=API_BASE_URL=https://chat.example.com/api/v1
+```
+
+Tidak ada password/token/server secret dalam konfigurasi build. Jangan mematikan verifikasi sertifikat. Backup Android dinonaktifkan untuk menghindari penyalinan penyimpanan sesi ke perangkat lain.
+
+Alur: login memanggil `/auth/login`, sesi tersimpan native diverifikasi melalui `/auth/me`, dashboard memanggil `/dashboard`. Sebelum request terautentikasi, token yang tersisa kurang dari lima menit dirotasi melalui `/auth/refresh`; refresh bersamaan disatukan. Token kedaluwarsa atau respons 401 mengembalikan halaman login. Refresh dilakukan saat ada request, bukan timer selama aplikasi ditutup. Aplikasi memuat ulang beranda ketika kembali aktif. Logout mencabut sesi melalui `/auth/logout`; jika jaringan gagal, pengguna tetap di aplikasi dan dapat mencoba logout lagi.
+
+Struktur: `core/network` untuk transport/error, `features/auth/data` untuk penyimpanan, `features/auth/application` untuk siklus sesi, `features/dashboard/data` untuk kontrak data, dan `presentation` untuk UI. Dependency dapat diinjeksi untuk tes tanpa server dan tanpa platform storage.
+
+Integrasi ini mencakup login dan dashboard dengan desain awal serta navigasi bawah. Identitas, outlet, pesan belum dibaca, dan jumlah pengumuman terbaru berasal dari server. Tab chat, bookmark, pengumuman lengkap, dan data profil masih berupa prototipe; logout dari profil sudah memakai sesi server. Uji akses akun staff aktif, password salah, token dicabut, backend mati, dan logout dari perangkat target sebelum distribusi.

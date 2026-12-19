@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
-import '../../dashboard/presentation/blank_dashboard_page.dart';
+import '../../../app/session_scope.dart';
+import '../../../core/network/api_client.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -15,6 +16,8 @@ class _LoginPageState extends State<LoginPage> {
   final _identityController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -23,12 +26,27 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _login() {
+  Future<void> _login() async {
+    if (_busy) return;
     if (!_formKey.currentState!.validate()) return;
-    // Ganti navigasi simulasi ini dengan proses autentikasi saat API tersedia.
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const BlankDashboardPage()),
-    );
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await SessionScope.of(context)
+          .login(_identityController.text, _passwordController.text);
+      _passwordController.clear();
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Login gagal. Silakan coba kembali.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -158,10 +176,21 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                         ),
                         const SizedBox(height: 34),
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _error!,
+                                style: const TextStyle(color: Colors.red),
+                              ),
+                            ),
+                          ),
                         SizedBox(
                           height: 56,
                           child: FilledButton(
-                            onPressed: _login,
+                            onPressed: _busy ? null : _login,
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.orange,
                               shape: RoundedRectangleBorder(
@@ -169,20 +198,31 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                               elevation: 2,
                             ),
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Masuk',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
+                            child: _busy
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Masuk',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      SizedBox(width: 12),
+                                      Icon(
+                                        Icons.arrow_forward_rounded,
+                                        size: 20,
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                SizedBox(width: 12),
-                                Icon(Icons.arrow_forward_rounded, size: 20),
-                              ],
-                            ),
                           ),
                         ),
                         const SizedBox(height: 32),

@@ -1,5 +1,11 @@
 # company_chat_mobile
 
+Login dan dashboard sudah terhubung ke backend MK Chat. Panduan konfigurasi URL API, Chrome, Android, penyimpanan sesi, dan build produksi ada di [Integrasi API](docs/api-integration.md).
+
+```sh
+flutter run -d chrome --web-port=5173 --dart-define=API_BASE_URL=http://localhost:8082/api/v1
+```
+
 A new Flutter project.
 
 ## Getting Started
