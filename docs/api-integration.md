@@ -1,16 +1,16 @@
 # Login dan dashboard
 
-Jalankan backend `mk_chat` dengan `air`, lalu Chrome pada origin yang diizinkan backend:
+API bawaan Flutter adalah `https://chat.mannakampus.co.id/api/v1`. Jalankan Chrome pada origin yang diizinkan backend:
 
 ```sh
-flutter run -d chrome --web-port=5173 --dart-define=API_BASE_URL=http://localhost:8082/api/v1
+flutter run -d chrome --web-port=5173 --dart-define=API_BASE_URL=https://chat.mannakampus.co.id/api/v1
 ```
 
 Backend: `CORS_ALLOWED_ORIGINS=http://localhost:5173`. Chrome menyimpan token hanya dalam memori, sehingga refresh tab memerlukan login lagi. Android/iOS memakai secure storage perangkat untuk memulihkan sesi. Penyimpanan aman native memakai flutter_secure_storage; implementasi web paket ini memakai localStorage, sehingga sengaja tidak dipakai untuk token browser.
 
 `web_dev_config.yaml` menetapkan host localhost dan port 5173, termasuk saat menjalankan `flutter run -d chrome` tanpa opsi port. Setelah mengubah konfigurasi ini, hentikan proses Flutter lama dan jalankan ulang. Membuka aplikasi dari port acak lain akan ditolak CORS backend.
 
-Android Emulator:
+Android Emulator juga memakai domain HTTPS tersebut secara default. Jika ingin menguji backend lokal yang dijalankan dengan `air`, override alamatnya:
 
 ```sh
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8082/api/v1
@@ -19,7 +19,7 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8082/api/v1
 HP fisik memakai IP PC pada jaringan yang sama. HTTP Android hanya diizinkan pada build debug. Release wajib memakai API_BASE_URL HTTPS, misalnya:
 
 ```sh
-flutter build apk --dart-define=API_BASE_URL=https://chat.example.com/api/v1
+flutter build apk --dart-define=API_BASE_URL=https://chat.mannakampus.co.id/api/v1
 ```
 
 Tidak ada password/token/server secret dalam konfigurasi build. Jangan mematikan verifikasi sertifikat. Backup Android dinonaktifkan untuk menghindari penyalinan penyimpanan sesi ke perangkat lain.

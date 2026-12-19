@@ -26,7 +26,7 @@ class ApiClient {
   factory ApiClient.configured() => ApiClient(
     baseUrl: const String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'http://localhost:8082/api/v1',
+      defaultValue: 'https://chat.mannakampus.co.id/api/v1',
     ),
   );
 
