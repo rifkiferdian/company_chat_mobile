@@ -86,4 +86,70 @@ class ApiClient {
   }
 
   void close() => _client.close();
+
+  Future<Uint8List> profileAvatar(String token) async {
+    final request =
+        http.Request(
+            'GET',
+            Uri.parse(
+              '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/profile/avatar',
+            ),
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer $token';
+    final response = await _sendFileRequest(request);
+    if (!(response.headers['content-type'] ?? '').startsWith('image/')) {
+      throw const ApiException('Format foto dari server tidak valid.');
+    }
+    return response.bodyBytes;
+  }
+
+  Future<void> uploadProfileAvatar(
+    String token,
+    Uint8List bytes,
+    String extension,
+  ) async {
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse(
+              '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/profile/avatar',
+            ),
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer $token'
+          ..files.add(
+            http.MultipartFile.fromBytes(
+              'avatar',
+              bytes,
+              filename: 'avatar.$extension',
+            ),
+          );
+    await _sendFileRequest(request);
+  }
+
+  Future<http.Response> _sendFileRequest(http.BaseRequest request) async {
+    try {
+      final response = await (() async => http.Response.fromStream(
+        await _client.send(request),
+      ))().timeout(const Duration(seconds: 30));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(
+          response.statusCode == 413
+              ? 'Foto maksimal 5 MB.'
+              : response.statusCode == 415
+              ? 'Gunakan foto JPG, PNG, atau WEBP.'
+              : 'Foto profil tidak dapat diproses.',
+          status: response.statusCode,
+        );
+      }
+      return response;
+    } on TimeoutException {
+      throw const ApiException('Koneksi terlalu lama. Silakan coba lagi.');
+    } on http.ClientException {
+      throw const ApiException(
+        'Tidak dapat terhubung ke server. Periksa koneksi Anda.',
+      );
+    }
+  }
 }

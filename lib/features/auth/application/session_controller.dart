@@ -109,6 +109,12 @@ class SessionController extends ChangeNotifier {
     String path, {
     Map<String, dynamic>? body,
   }) async {
+    return authorized(
+      (token) => api.request(method, path, token: token, body: body),
+    );
+  }
+
+  Future<T> authorized<T>(Future<T> Function(String token) action) async {
     if (_token == null || _expiresAt == null) {
       throw const ApiException('Silakan login kembali.', status: 401);
     }
@@ -128,7 +134,7 @@ class SessionController extends ChangeNotifier {
           if (identical(_refreshing, refresh)) _refreshing = null;
         }
       }
-      return await api.request(method, path, token: _token, body: body);
+      return await action(_token!);
     } on ApiException catch (e) {
       if (e.status == 401) await _invalidate();
       rethrow;

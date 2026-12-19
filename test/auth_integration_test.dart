@@ -9,6 +9,10 @@ import 'package:company_chat_mobile/core/network/api_client.dart';
 import 'package:company_chat_mobile/features/auth/application/session_controller.dart';
 import 'package:company_chat_mobile/features/auth/data/session_store.dart';
 import 'package:company_chat_mobile/features/dashboard/presentation/dashboard_page.dart';
+import 'package:company_chat_mobile/features/profile/presentation/profile_page.dart';
+import 'package:company_chat_mobile/features/profile/data/profile_repository.dart';
+
+import 'dart:typed_data';
 
 http.Response response(dynamic data, {int status = 200}) => http.Response(
   jsonEncode({'success': status == 200, 'data': data}),
@@ -50,6 +54,21 @@ void main() {
             return response(session('token-new'));
           }
           expect(req.headers['Authorization'], 'Bearer token-new');
+          if (req.url.path.endsWith('/profile/sessions')) {
+            return response([
+              {'id': 1, 'device_name': 'Chrome', 'is_current': true},
+            ]);
+          }
+          if (req.url.path.endsWith('/profile')) {
+            return response({
+              'name': 'Nama Profil Server',
+              'employee_code': 'EMP001',
+              'email': '',
+              'department': 'Operasional Server',
+              'job_title': 'Kasir Server',
+              'avatar_url': null,
+            });
+          }
           return response(dashboard);
         }),
       ),
@@ -73,9 +92,67 @@ void main() {
     await tester.scrollUntilVisible(find.text('Outlet Server'), 200);
     expect(find.text('Outlet Server'), findsOneWidget);
     expect(requests, ['/api/v1/auth/login', '/api/v1/dashboard']);
+    await tester.tap(find.text('Profil').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfilePage), findsOneWidget);
+    expect(find.text('Nama Profil Server'), findsOneWidget);
+    expect(find.text('Operasional Server'), findsOneWidget);
+    expect(find.text('Rina Kartika'), findsNothing);
+    expect(find.text('Outlet Server'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Perangkat ini'), 150);
+    expect(find.text('Perangkat ini'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
   });
+
+  test(
+    'Profile photo upload and download use bearer without token URL',
+    () async {
+      var uploads = 0;
+      final controller = SessionController(
+        ApiClient(
+          baseUrl: 'http://localhost:8082/api/v1',
+          client: MockClient((req) async {
+            if (req.url.path.endsWith('/login')) {
+              return response(session('photo-token'));
+            }
+            expect(req.headers['Authorization'], 'Bearer photo-token');
+            expect(req.url.query, isEmpty);
+            expect(req.url.path, '/api/v1/profile/avatar');
+            if (req.method == 'POST') {
+              uploads++;
+              expect(
+                req.headers['content-type'],
+                startsWith('multipart/form-data'),
+              );
+              expect(
+                utf8.decode(req.bodyBytes, allowMalformed: true),
+                contains('name="avatar"'),
+              );
+              return response({'avatar_url': '/api/v1/profile/avatar'});
+            }
+            return http.Response.bytes(
+              [137, 80, 78, 71],
+              200,
+              headers: {'content-type': 'image/png'},
+            );
+          }),
+        ),
+        MemorySessionStore(),
+      );
+      await controller.login('EMP001', 'Password123');
+      final repo = ProfileRepository(controller);
+      await repo.upload(Uint8List.fromList([137, 80, 78, 71]), 'png');
+      expect(await repo.avatar(), [137, 80, 78, 71]);
+      await expectLater(
+        repo.upload(Uint8List(5 * 1024 * 1024 + 1), 'png'),
+        throwsA(isA<ApiException>()),
+      );
+      expect(uploads, 1);
+      controller.dispose();
+    },
+  );
 
   testWidgets('Rejected credentials do not open dashboard', (tester) async {
     final controller = SessionController(
