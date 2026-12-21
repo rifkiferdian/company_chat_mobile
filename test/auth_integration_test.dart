@@ -33,6 +33,35 @@ final dashboard = {
 };
 
 void main() {
+  test(
+    'Mobile login persists the full server-issued 30-day lifetime',
+    () async {
+      final store = MemorySessionStore();
+      final started = DateTime.now();
+      final controller = SessionController(
+        ApiClient(
+          baseUrl: 'http://localhost:8080/api/v1',
+          client: MockClient((req) async {
+            expect(jsonDecode(req.body)['client_type'], 'mobile');
+            return response(session('mobile-month', ttl: 2592000));
+          }),
+        ),
+        store,
+      );
+      await controller.login('EMP001', 'Password123');
+      final saved = jsonDecode((await store.read())!) as Map<String, dynamic>;
+      final expires = DateTime.parse(saved['expires_at'] as String);
+      expect(saved['token'], 'mobile-month');
+      expect(expires.isBefore(started.add(const Duration(days: 30))), isFalse);
+      expect(
+        expires.isAfter(DateTime.now().add(const Duration(days: 30))),
+        isFalse,
+      );
+      expect(controller.status, SessionStatus.signedIn);
+      controller.dispose();
+    },
+  );
+
   testWidgets('Real login uses API and displays server dashboard', (
     tester,
   ) async {
@@ -50,6 +79,7 @@ void main() {
             expect(jsonDecode(req.body), {
               'identity': 'EMP001',
               'password': 'Password123',
+              'client_type': 'mobile',
             });
             return response(session('token-new'));
           }

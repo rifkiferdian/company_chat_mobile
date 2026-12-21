@@ -66,7 +66,11 @@ class SessionController extends ChangeNotifier {
     final data = await api.request(
       'POST',
       'auth/login',
-      body: {'identity': identity.trim(), 'password': password},
+      body: {
+        'identity': identity.trim(),
+        'password': password,
+        'client_type': 'mobile',
+      },
     );
     await _save(data as Map<String, dynamic>);
     status = SessionStatus.signedIn;
