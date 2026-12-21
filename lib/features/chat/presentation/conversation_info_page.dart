@@ -5,7 +5,10 @@ import '../../../app/session_scope.dart';
 import '../data/chat_repository.dart';
 
 import 'package:flutter/services.dart';
-import 'package:file_picker/file_picker.dart';
+
+import '../../../core/media/media_repository.dart';
+import '../../../core/media/local_media_image.dart';
+import '../../../core/network/api_client.dart';
 
 import '../../../core/widgets/staff_avatar.dart';
 
@@ -97,29 +100,32 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       }
       final path = Uri.parse(item['url'] as String).path;
       if (!RegExp(r'^/api/v1/chat/attachments/\d+$').hasMatch(path)) return;
-      final bytes = await repo.attachment(int.parse(path.split('/').last));
+      final media = MediaRepository.forSession(repo.session);
+      final file = await media.download(
+        int.parse(path.split('/').last),
+        item['name'] as String? ?? 'Lampiran',
+        item['mime_type'] as String? ?? 'application/octet-stream',
+      );
       if (!mounted) return;
       if (_sharedTab == 0) {
         await showDialog<void>(
           context: context,
           builder: (_) => Dialog(
             child: InteractiveViewer(
-              child: Image.memory(
-                bytes,
+              child: Image(
+                image: localMediaImage(file),
                 errorBuilder: (_, _, _) => const Text('Foto tidak valid.'),
               ),
             ),
           ),
         );
       } else {
-        await FilePicker.saveFile(
-          fileName: (item['name'] as String).replaceAll(
-            RegExp(r'[/\\\x00-\x1f]'),
-            '_',
-          ),
-          bytes: bytes,
-          mimeType: item['mime_type'] as String? ?? 'application/octet-stream',
-        );
+        await media.open(file);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } catch (_) {
       if (mounted) {

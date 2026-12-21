@@ -14,6 +14,7 @@ import '../data/chat_realtime.dart';
 import '../application/conversation_controller.dart';
 import 'conversation_info_page.dart';
 import 'widgets/compact_message_text.dart';
+import 'widgets/attachment_tile.dart';
 
 import 'package:scroll_to_index/scroll_to_index.dart';
 
@@ -1992,102 +1993,20 @@ class _ChatDetailPageState extends State<ChatDetailPage>
   }
 }
 
-class _ChatAttachment extends StatefulWidget {
+class _ChatAttachment extends StatelessWidget {
   const _ChatAttachment({required this.message, required this.repo});
   final ChatMessage message;
   final ChatRepository repo;
   @override
-  State<_ChatAttachment> createState() => _ChatAttachmentState();
-}
-
-class _ChatAttachmentState extends State<_ChatAttachment> {
-  Future<Uint8List>? _image;
-  bool _busy = false;
-  @override
-  void initState() {
-    super.initState();
-    if (widget.message.mime?.startsWith('image/') == true) {
-      _image = widget.repo.attachment(widget.message.attachmentId!);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_image != null) {
-      return FutureBuilder<Uint8List>(
-        future: _image,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const SizedBox(
-              width: 220,
-              height: 180,
-              child: Center(child: Text('Foto tidak dapat dimuat.')),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const SizedBox(
-              width: 220,
-              height: 180,
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return InkWell(
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (ctx) => Dialog(
-                child: InteractiveViewer(
-                  child: Image.memory(
-                    snapshot.data!,
-                    errorBuilder: (_, _, _) => const Text('Foto tidak valid.'),
-                  ),
-                ),
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.memory(
-                snapshot.data!,
-                width: 220,
-                height: 180,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const Text('Foto tidak valid.'),
-              ),
-            ),
-          );
-        },
-      );
-    }
-    return TextButton.icon(
-      onPressed: _busy
-          ? null
-          : () async {
-              setState(() => _busy = true);
-              try {
-                final bytes = await widget.repo.attachment(
-                  widget.message.attachmentId!,
-                );
-                await FilePicker.saveFile(
-                  fileName: (widget.message.fileName ?? 'lampiran').replaceAll(
-                    RegExp(r'[/\\\x00-\x1f]'),
-                    '_',
-                  ),
-                  bytes: bytes,
-                  mimeType: widget.message.mime ?? 'application/octet-stream',
-                );
-              } catch (_) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Lampiran gagal diunduh.')),
-                  );
-                }
-              } finally {
-                if (mounted) setState(() => _busy = false);
-              }
-            },
-      icon: const Icon(Icons.download_rounded),
-      label: Text(widget.message.fileName ?? 'Unduh lampiran', maxLines: 2),
-    );
-  }
+  Widget build(BuildContext context) => AttachmentTile(
+    key: ValueKey('attachment-${message.attachmentId}'),
+    id: message.attachmentId!,
+    name: message.fileName ?? 'Lampiran',
+    mime: message.mime ?? 'application/octet-stream',
+    size: message.fileSize,
+    expiresAt: message.fileExpiresAt,
+    expired: message.fileExpired,
+  );
 }
 
 enum _MessageAction { reply, forward, star, pin, copy, edit }

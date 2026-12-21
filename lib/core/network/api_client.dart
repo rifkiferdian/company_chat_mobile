@@ -191,6 +191,8 @@ class ApiClient {
         throw ApiException(
           response.statusCode == 413
               ? 'Ukuran file melebihi batas unggah.'
+              : response.statusCode == 410
+              ? 'File sudah tidak tersedia di server. Salinan yang sudah diunduh tetap dapat dibuka di perangkat.'
               : response.statusCode == 415
               ? 'Format file tidak didukung.'
               : 'File tidak dapat diproses.',

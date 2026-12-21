@@ -17,12 +17,36 @@ class SessionController extends ChangeNotifier {
   DateTime? _expiresAt;
   Future<void>? _refreshing;
   bool _disposed = false;
+  int? _userId;
+  int _accountEpoch = 0;
+  int get accountEpoch => _accountEpoch;
+  int? get userId => _userId;
+
+  void _captureUser(dynamic data) {
+    if (data is Map && data['user'] is Map) {
+      final id = data['user']['id'];
+      if (id is int && id > 0) _userId = id;
+    }
+  }
+
+  Future<int> requireUserId() async {
+    if (status != SessionStatus.signedIn) {
+      throw const ApiException('Silakan login kembali.', status: 401);
+    }
+    if (_userId == null) await authenticated('GET', 'auth/me');
+    if (_userId == null) {
+      throw const ApiException('Identitas akun belum tersedia.');
+    }
+    return _userId!;
+  }
 
   void _changed() {
     if (!_disposed) notifyListeners();
   }
 
   Future<void> restore() async {
+    _accountEpoch++;
+    _userId = null;
     status = SessionStatus.starting;
     error = null;
     _changed();
@@ -72,6 +96,9 @@ class SessionController extends ChangeNotifier {
         'client_type': 'mobile',
       },
     );
+    _accountEpoch++;
+    _userId = null;
+    _captureUser(data);
     await _save(data as Map<String, dynamic>);
     status = SessionStatus.signedIn;
     error = null;
@@ -113,9 +140,14 @@ class SessionController extends ChangeNotifier {
     String path, {
     Map<String, dynamic>? body,
   }) async {
-    return authorized(
+    final epoch = _accountEpoch;
+    final result = await authorized(
       (token) => api.request(method, path, token: token, body: body),
     );
+    if (epoch == _accountEpoch && method == 'GET' && path == 'auth/me') {
+      _captureUser(result);
+    }
+    return result;
   }
 
   Future<T> authorized<T>(Future<T> Function(String token) action) async {
@@ -156,6 +188,8 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<void> _invalidate() async {
+    _accountEpoch++;
+    _userId = null;
     _token = null;
     _expiresAt = null;
     try {
@@ -168,6 +202,9 @@ class SessionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _accountEpoch++;
+    _userId = null;
+    status = SessionStatus.signedOut;
     _disposed = true;
     api.close();
     super.dispose();

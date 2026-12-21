@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/media/media_repository.dart';
 import '../../auth/application/session_controller.dart';
 
 String initialsOf(String name) => name
@@ -28,6 +29,9 @@ class ChatMessage {
     this.fileName,
     this.mime,
     this.imageBytes,
+    this.fileSize = 0,
+    this.fileExpiresAt,
+    this.fileExpired = false,
     this.failed = false,
     this.pending = false,
   }) : createdAt = createdAt ?? DateTime.now();
@@ -45,6 +49,9 @@ class ChatMessage {
       attachmentId: a?['id'] as int?,
       fileName: a?['name'] as String?,
       mime: a?['mime_type'] as String?,
+      fileSize: a?['size'] as int? ?? 0,
+      fileExpiresAt: DateTime.tryParse(a?['expires_at'] as String? ?? ''),
+      fileExpired: a?['expired'] == true,
     );
   }
   final int id, senderId;
@@ -53,6 +60,9 @@ class ChatMessage {
   final int? replyId, attachmentId;
   final String? replyTo, fileName, mime;
   final Uint8List? imageBytes;
+  final int fileSize;
+  final DateTime? fileExpiresAt;
+  final bool fileExpired;
   bool pending, failed;
   bool get isFile => attachmentId != null;
 }
@@ -173,11 +183,27 @@ class ChatRepository {
       throw const ApiException('Jenis file tidak didukung.');
     }
     final uuid = const Uuid().v4();
-    return ChatMessage.fromJson(
+    final epoch = session.accountEpoch;
+    final message = ChatMessage.fromJson(
       await session.authorized(
         (token) => session.api.uploadChat(token, cid, uuid, bytes, name),
       ) as Map<String, dynamic>,
     );
+    if (message.attachmentId != null && epoch == session.accountEpoch) {
+      try {
+        await MediaRepository.forSession(session).remember(
+          message.attachmentId!,
+          message.fileName ?? name,
+          message.mime ?? 'application/octet-stream',
+          bytes,
+          epoch,
+        );
+      } catch (_) {
+        // The message is already committed: a failed local save must not report
+        // the send as failed or resend the attachment. It can be downloaded later.
+      }
+    }
+    return message;
   }
 
   Future<Uint8List> attachment(int id) =>
