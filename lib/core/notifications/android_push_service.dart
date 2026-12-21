@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:uuid/uuid.dart';
@@ -231,6 +232,8 @@ class AndroidPushService {
           android: AndroidNotificationDetails(
             'mk_chat_messages',
             'Pesan chat',
+            icon: 'ic_stat_chat',
+            color: Color(0xFFFF6500),
             importance: Importance.high,
             priority: Priority.high,
             visibility: NotificationVisibility.private,
