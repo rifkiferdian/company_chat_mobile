@@ -798,6 +798,7 @@ class ChatDetailPage extends StatefulWidget {
     this.department,
     this.position,
     this.online = false,
+    this.initialMessageId,
   });
   final String name;
   final int conversationId;
@@ -809,6 +810,7 @@ class ChatDetailPage extends StatefulWidget {
   final String? department;
   final String? position;
   final bool online;
+  final int? initialMessageId;
 
   @override
   State<ChatDetailPage> createState() => _ChatDetailPageState();
@@ -819,6 +821,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
   final _controller = TextEditingController();
   final _scroll = AutoScrollController(axis: Axis.vertical);
   bool _jumpingPin = false;
+  bool _openingBookmark = false;
   int? _highlightedMessage;
   Timer? _highlightTimer;
   final _viewportKey = GlobalKey();
@@ -846,6 +849,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
   @override
   void initState() {
     super.initState();
+    _openingBookmark = widget.initialMessageId != null;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -866,8 +870,16 @@ class _ChatDetailPageState extends State<ChatDetailPage>
                   group: widget.isGroup,
                 )
             ..addListener(_changed);
-      _chat!.start(realtime: widget.controller == null);
+      _startConversation();
     }
+  }
+
+  Future<void> _startConversation() async {
+    await _chat!.start(realtime: widget.controller == null);
+    if (!mounted) return;
+    final messageId = widget.initialMessageId;
+    _openingBookmark = false;
+    if (messageId != null) await _jumpToMessage(messageId);
   }
 
   void _changed() {
@@ -879,7 +891,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
     final first = !_positioned && latest != null;
     final changed = latest != _latestIdentity;
     if (first) _positioned = true;
-    if (_jumpingPin) {
+    if (_jumpingPin || _openingBookmark) {
       _pendingFollow = false;
       _pendingAnchor = null;
     } else if (first || _followNext || (changed && bottom)) {
@@ -958,6 +970,8 @@ class _ChatDetailPageState extends State<ChatDetailPage>
 
   void _markRead() {
     if (!mounted ||
+        _openingBookmark ||
+        _jumpingPin ||
         !(ModalRoute.of(context)?.isCurrent ?? false) ||
         (WidgetsBinding.instance.lifecycleState != null &&
             WidgetsBinding.instance.lifecycleState !=
@@ -983,7 +997,12 @@ class _ChatDetailPageState extends State<ChatDetailPage>
 
   Future<void> _jumpToPinned() async {
     final pinned = _pinnedMessage;
-    if (pinned == null || _jumpingPin || _chat == null) return;
+    if (pinned == null) return;
+    await _jumpToMessage(pinned.id);
+  }
+
+  Future<void> _jumpToMessage(int messageId) async {
+    if (_jumpingPin || _chat == null) return;
     setState(() {
       _jumpingPin = true;
       _historyInteraction = false;
@@ -991,15 +1010,15 @@ class _ChatDetailPageState extends State<ChatDetailPage>
       _pendingAnchor = null;
     });
     try {
-      final found = await _chat!.ensureMessageLoaded(pinned.id);
+      final found = await _chat!.ensureMessageLoaded(messageId);
       if (!mounted) return;
       if (!found) {
-        _showError('Pesan tersemat tidak ditemukan atau sudah tidak tersedia.');
+        _showError('Pesan tidak ditemukan atau sudah tidak tersedia.');
         return;
       }
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_scroll.hasClients) return;
-      final index = _messages.indexWhere((message) => message.id == pinned.id);
+      final index = _messages.indexWhere((message) => message.id == messageId);
       if (index < 0) return;
       await _scroll.scrollToIndex(
         _messages.length - 1 - index,
@@ -1008,7 +1027,7 @@ class _ChatDetailPageState extends State<ChatDetailPage>
       );
       if (!mounted) return;
       final message = _messages.firstWhere(
-        (message) => message.id == pinned.id,
+        (message) => message.id == messageId,
       );
       final target = _messageAnchors[_identity(message)]?.currentContext;
       if (target == null || !target.mounted) {
@@ -1023,14 +1042,14 @@ class _ChatDetailPageState extends State<ChatDetailPage>
       );
       if (!mounted) return;
       _highlightTimer?.cancel();
-      setState(() => _highlightedMessage = pinned.id);
+      setState(() => _highlightedMessage = messageId);
       _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
         if (mounted) setState(() => _highlightedMessage = null);
       });
     } on ApiException catch (e) {
       _showError(e.message);
     } catch (_) {
-      _showError('Pesan tersemat belum dapat dibuka. Silakan coba lagi.');
+      _showError('Pesan belum dapat dibuka. Silakan coba lagi.');
     } finally {
       if (mounted) setState(() => _jumpingPin = false);
     }

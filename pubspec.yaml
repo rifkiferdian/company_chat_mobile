@@ -47,6 +47,7 @@ dependencies:
   flutter_local_notifications: ^23.2.0
   path_provider: ^2.1.7
   open_filex: ^5.0.0
+  pdfrx: ^3.8.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

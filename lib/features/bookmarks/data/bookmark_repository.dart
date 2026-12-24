@@ -8,11 +8,17 @@ class BookmarkItem {
       conversation = json['conversation_name'] as String,
       message = json['body'] as String,
       group = json['conversation_type'] == 'GROUP',
+      attachment = json['attachment'] == null
+          ? null
+          : BookmarkAttachment.fromJson(
+              json['attachment'] as Map<String, dynamic>,
+            ),
       createdAt = DateTime.parse(json['created_at'] as String).toLocal();
   final int id, conversationId;
   final String sender, conversation, message;
   final bool group;
   final DateTime createdAt;
+  final BookmarkAttachment? attachment;
   String get initials => sender
       .trim()
       .split(RegExp(r'\s+'))
@@ -41,6 +47,20 @@ class BookmarkItem {
 
   String get time =>
       '${createdAt.hour.toString().padLeft(2, '0')}:${createdAt.minute.toString().padLeft(2, '0')}';
+}
+
+class BookmarkAttachment {
+  BookmarkAttachment.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      name = json['name'] as String,
+      mime = json['mime_type'] as String,
+      size = json['size'] as int? ?? 0,
+      expired = json['expired'] == true,
+      expiresAt = DateTime.tryParse(json['expires_at'] as String? ?? '');
+  final int id, size;
+  final String name, mime;
+  final bool expired;
+  final DateTime? expiresAt;
 }
 
 class BookmarkPageData {

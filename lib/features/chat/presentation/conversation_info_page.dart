@@ -7,7 +7,7 @@ import '../data/chat_repository.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/media/media_repository.dart';
-import '../../../core/media/local_media_image.dart';
+import '../../../core/media/media_preview_page.dart';
 import '../../../core/network/api_client.dart';
 
 import '../../../core/widgets/staff_avatar.dart';
@@ -107,16 +107,11 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         item['mime_type'] as String? ?? 'application/octet-stream',
       );
       if (!mounted) return;
-      if (_sharedTab == 0) {
-        await showDialog<void>(
-          context: context,
-          builder: (_) => Dialog(
-            child: InteractiveViewer(
-              child: Image(
-                image: localMediaImage(file),
-                errorBuilder: (_, _, _) => const Text('Foto tidak valid.'),
-              ),
-            ),
+      if (file.mime.startsWith('image/') || file.mime == 'application/pdf') {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => MediaPreviewPage(file: file, repository: media),
           ),
         );
       } else {

@@ -119,6 +119,45 @@ class SilentRealtime extends ChatRealtime {
 
 void main() {
   testWidgets(
+    'Bookmark target loads old history and opens the highlighted message',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final (session, controller) = await fixture(messageCount: 100);
+      await tester.pumpWidget(
+        SessionScope(
+          controller: session,
+          child: MaterialApp(
+            home: ChatDetailPage(
+              conversationId: 12,
+              controller: controller,
+              name: 'Rekan API',
+              initials: 'RA',
+              initialMessageId: 40,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.messages.any((message) => message.id == 40), isTrue);
+      final highlight = find.byKey(const ValueKey('message-highlight-40'));
+      expect(highlight, findsOneWidget);
+      final decoration =
+          tester.widget<AnimatedContainer>(highlight).decoration
+              as BoxDecoration;
+      expect(decoration.color, const Color(0x33FFB300));
+      final rect = tester.getRect(highlight);
+      final viewport = tester.getRect(find.byType(ListView));
+      expect(rect.top, greaterThanOrEqualTo(viewport.top - 1));
+      expect(rect.bottom, lessThanOrEqualTo(viewport.bottom + 1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
+  testWidgets(
     'Tapping pinned banner loads old history and reveals highlighted message',
     (tester) async {
       tester.view.physicalSize = const Size(360, 700);

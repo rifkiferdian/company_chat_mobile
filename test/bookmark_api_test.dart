@@ -9,6 +9,7 @@ import 'package:company_chat_mobile/core/network/api_client.dart';
 import 'package:company_chat_mobile/features/auth/application/session_controller.dart';
 import 'package:company_chat_mobile/features/auth/data/session_store.dart';
 import 'package:company_chat_mobile/features/bookmarks/presentation/bookmark_page.dart';
+import 'package:company_chat_mobile/features/bookmarks/data/bookmark_repository.dart';
 
 http.Response ok(dynamic data) =>
     http.Response(jsonEncode({'success': true, 'data': data}), 200);
@@ -29,6 +30,27 @@ Map<String, dynamic> page(
 }) => {'items': items, 'has_more': more, 'next_cursor': cursor};
 
 void main() {
+  test('Bookmark parses optional attachment metadata and keeps the target message ID', () {
+    final text = BookmarkItem.fromJson(bookmark(7, 'Pengirim'));
+    expect(text.attachment, isNull);
+    final photo = BookmarkItem.fromJson({
+      ...bookmark(7, 'Pengirim'),
+      'attachment': {
+        'id': 9,
+        'name': 'foto.png',
+        'mime_type': 'image/png',
+        'size': 1024,
+        'expired': true,
+        'expires_at': '2026-12-24T08:00:00Z',
+      },
+    });
+    expect(photo.id, 7);
+    expect(photo.conversationId, 12);
+    expect(photo.attachment?.id, 9);
+    expect(photo.attachment?.mime, 'image/png');
+    expect(photo.attachment?.expired, isTrue);
+    expect(photo.attachment?.expiresAt, DateTime.utc(2026, 12, 24, 8));
+  });
   testWidgets(
     'Server bookmarks support full detail, cursor pagination and removal',
     (tester) async {

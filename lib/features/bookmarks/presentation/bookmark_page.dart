@@ -6,6 +6,8 @@ import '../../../app/theme.dart';
 import '../../../app/session_scope.dart';
 import '../../../core/network/api_client.dart';
 import '../data/bookmark_repository.dart';
+import '../../chat/presentation/chat_page.dart';
+import '../../chat/presentation/widgets/attachment_tile.dart';
 
 class BookmarkPage extends StatefulWidget {
   const BookmarkPage({super.key});
@@ -328,6 +330,8 @@ class _BookmarkCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
+              if (item.attachment != null)
+                _BookmarkAttachmentPreview(attachment: item.attachment!),
               Text(
                 item.message,
                 maxLines: 3,
@@ -474,6 +478,11 @@ class BookmarkDetailPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 24),
+          if (item.attachment != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _BookmarkAttachmentPreview(attachment: item.attachment!),
+            ),
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -494,8 +503,42 @@ class BookmarkDetailPage extends StatelessWidget {
             '${item.date} • ${item.time}',
             style: const TextStyle(fontSize: 12, color: AppTheme.muted),
           ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ChatDetailPage(
+                  name: item.conversation,
+                  initials: item.initials,
+                  conversationId: item.conversationId,
+                  isGroup: item.group,
+                  initialMessageId: item.id,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.forum_outlined),
+            label: const Text('Buka percakapan'),
+          ),
         ],
       ),
     );
   }
+}
+
+class _BookmarkAttachmentPreview extends StatelessWidget {
+  const _BookmarkAttachmentPreview({required this.attachment});
+  final BookmarkAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) => AttachmentTile(
+    key: ValueKey(attachment.id),
+    id: attachment.id,
+    name: attachment.name,
+    mime: attachment.mime,
+    size: attachment.size,
+    expiresAt: attachment.expiresAt,
+    expired: attachment.expired,
+    autoDownload: true,
+    imageFit: BoxFit.contain,
+  );
 }

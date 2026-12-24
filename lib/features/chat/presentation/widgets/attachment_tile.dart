@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/session_scope.dart';
 import '../../../../core/media/local_media_image.dart';
 import '../../../../core/media/media_repository.dart';
+import '../../../../core/media/media_preview_page.dart';
 import '../../../../core/media/media_store.dart';
 import '../../../../core/network/api_client.dart';
 
@@ -17,12 +18,16 @@ class AttachmentTile extends StatefulWidget {
     this.expiresAt,
     this.expired = false,
     this.repository,
+    this.autoDownload = false,
+    this.imageFit = BoxFit.cover,
   });
   final int id, size;
   final String name, mime;
   final DateTime? expiresAt;
   final bool expired;
   final MediaRepository? repository;
+  final bool autoDownload;
+  final BoxFit imageFit;
   @override
   State<AttachmentTile> createState() => _AttachmentTileState();
 }
@@ -49,8 +54,13 @@ class _AttachmentTileState extends State<AttachmentTile> {
 
   Future<void> _lookup() async {
     try {
-      final file = await _repository!.find(widget.id);
+      var file = await _repository!.find(widget.id);
+      if (file == null && widget.autoDownload && _image && !_expired) {
+        file = await _repository!.download(widget.id, widget.name, widget.mime);
+      }
       if (mounted) setState(() => _file = file);
+    } on ApiException catch (e) {
+      if (e.status == 410 && mounted) setState(() => _gone = true);
     } catch (_) {
       /* A local storage error must not prevent reading the chat. */
     } finally {
@@ -80,42 +90,13 @@ class _AttachmentTileState extends State<AttachmentTile> {
       file ??= await _repository!.download(widget.id, widget.name, widget.mime);
       if (!mounted) return;
       setState(() => _file = file);
-      if (_image) {
+      if (_image || widget.mime == 'application/pdf') {
         setState(() => _busy = false);
-        await showDialog<void>(
-          context: context,
-          builder: (_) => Dialog(
-            child: SizedBox(
-              width: 600,
-              height: MediaQuery.sizeOf(context).height * 0.7,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: InteractiveViewer(
-                      child: Image(
-                        image: localMediaImage(file!),
-                        errorBuilder: (_, _, _) => const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'Foto tidak dapat dibuka. Hapus salinan lokal lalu unduh kembali jika masih tersedia.',
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    child: IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) =>
+                MediaPreviewPage(file: file!, repository: _repository!),
           ),
         );
       } else {
@@ -215,7 +196,7 @@ class _AttachmentTileState extends State<AttachmentTile> {
                             height: 465,
                             policy: ResizeImagePolicy.fit,
                           ),
-                          fit: BoxFit.cover,
+                          fit: widget.imageFit,
                           errorBuilder: (_, _, _) => const Center(
                             child: Icon(Icons.broken_image_outlined, size: 40),
                           ),
